@@ -1,0 +1,45 @@
+# Rendered per VM by install/render-kickstart.sh. Installs the bootc image embedded
+# in the BIB ISO, then repoints the deployment at the lab registry for OTA updates.
+lang en_US.UTF-8
+keyboard us
+timezone UTC
+text
+reboot
+
+network --bootproto=dhcp --device=link --activate --onboot=on --hostname=@HOSTNAME@
+
+# 10 GB root on LVM; the rest of VG 'rhel' is left free for TopoLVM (MicroShift doc layout)
+zerombr
+clearpart --all --initlabel
+reqpart --add-boot
+part pv.01 --grow
+volgroup rhel pv.01
+logvol / --vgname=rhel --fstype=xfs --size=10240 --name=root
+
+rootpw --lock
+user --name=redhat --groups=wheel
+sshkey --username=redhat "@SSH_PUBKEY@"
+
+ostreecontainer --transport oci --url /run/install/repo/container
+
+%post --log=/var/log/anaconda/post-lab.log --erroronfail
+set -euo pipefail
+# Passwordless sudo for the lab user
+echo 'redhat ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/redhat && chmod 440 /etc/sudoers.d/redhat
+
+# OpenShift pull secret for CRI-O
+cat > /etc/crio/openshift-pull-secret <<'PS'
+@PULL_SECRET@
+PS
+chmod 600 /etc/crio/openshift-pull-secret
+
+# Flight Control enrollment config (late binding: not baked into the image)
+mkdir -p /etc/flightctl
+cat > /etc/flightctl/config.yaml <<'FC'
+@FC_CONFIG@
+FC
+chmod 600 /etc/flightctl/config.yaml
+
+# Track the lab registry, so `bootc upgrade` / FC updates pull from it
+bootc switch --mutate-in-place --transport registry @IMAGE_REF@
+%end

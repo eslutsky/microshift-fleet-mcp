@@ -1,0 +1,6 @@
+# secrets and generated output never go in git
+*.pull-secret*
+pull-secret*.json
+fc-config*.yaml
+*.ks.cfg
+output/
