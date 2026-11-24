@@ -1,0 +1,15 @@
+apiVersion: flightctl.io/v1beta1
+kind: Fleet
+metadata:
+  name: lab
+spec:
+  selector:
+    matchLabels:
+      fleet: lab
+  template:
+    metadata:
+      labels:
+        fleet: lab
+    spec:
+      os:
+        image: registry.lab.local:5000/microshift-fc:v1
