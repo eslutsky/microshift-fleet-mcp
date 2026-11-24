@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# lab-env: bring the MicroShift fleet lab up or down on the bare-metal host.
+#
+#   lab-env start    mount storage -> libvirt -> registry -> Flight Control VM -> device VMs
+#   lab-env stop     device VMs -> Flight Control VM -> registry (graceful, then forced)
+#   lab-env status   one-screen health check
+#
+# Installed as /usr/local/sbin/lab-env and driven by lab-env.service on boot/shutdown.
+# Settings can be overridden in /etc/sysconfig/lab-env.
+set -uo pipefail
+
+LAB_MNT=/var/lib/lab
+LAB_NET=default
+LAB_POOL=lab
+REGISTRY_UNIT=lab-registry.service
+REGISTRY_URL=http://registry.lab.local:5000/v2/
+FC_VM=fc
+FC_IP=192.168.122.10
+FC_API=https://fc.lab.local:3443
+DEVICE_VMS="ushift-1 ushift-2 ushift-3"
+LAB_USER=ec2-user                # owns ~/.config/lab and the flightctl login
+STOP_TIMEOUT=180                 # seconds per VM for a graceful shutdown
+START_TIMEOUT=600                # seconds to wait for FC to answer
+[ -r /etc/sysconfig/lab-env ] && . /etc/sysconfig/lab-env
+
+export LIBVIRT_DEFAULT_URI=qemu:///system
+log()  { echo "[lab-env] $(date +%T) $*"; }
+die()  { log "ERROR: $*"; exit 1; }
+as_user() { if [ "$(id -un)" = "$LAB_USER" ]; then "$@"; else sudo -iu "$LAB_USER" "$@"; fi; }
+[ "$(id -u)" -eq 0 ] || exec sudo -E "$0" "$@"
+
+vm_defined() { virsh dominfo "$1" &>/dev/null; }
+vm_state()   { virsh domstate "$1" 2>/dev/null | head -1; }
+
+# wait_until <timeout-s> <description> <command...>
+wait_until() {
+  local t=$1 what=$2; shift 2
+  local end=$((SECONDS + t))
+  until "$@" &>/dev/null; do
+    [ $SECONDS -ge $end ] && { log "timeout after ${t}s waiting for $what"; return 1; }
+    sleep 5
+  done
+  log "ok: $what"
+}
+
+fc_up() { curl -sk -m5 -o /dev/null -w '%{http_code}' "$FC_API/api/v1/auth/config" | grep -q '^200$'; }
+
+fc_login() {
+  local pass="/home/$LAB_USER/.config/lab/fc-admin.pass" ca="/home/$LAB_USER/.config/lab/fc-ca-bundle.crt"
+  [ -r "$pass" ] || { log "no $pass, skipping flightctl login"; return 1; }
+  # The password is read inside the user's shell, so it never shows up in argv or sudo's log.
+  as_user bash -c "FLIGHTCTL_USERNAME=lab FLIGHTCTL_PASSWORD=\$(cat '$pass') \
+    flightctl login '$FC_API' --certificate-authority '$ca' --auth-certificate-authority '$ca'" >/dev/null
+}
+
+start_vm() {
+  local vm=$1
+  vm_defined "$vm" || { log "skip $vm (not defined)"; return 0; }
+  [ "$(vm_state "$vm")" = running ] && { log "$vm already running"; return 0; }
+  virsh start "$vm" >/dev/null && log "started $vm"
+}
+
+stop_vm() {
+  local vm=$1
+  vm_defined "$vm" || return 0
+  [ "$(vm_state "$vm")" = running ] || { log "$vm not running"; return 0; }
+  virsh shutdown "$vm" >/dev/null
+  if ! wait_until "$STOP_TIMEOUT" "$vm shut off" sh -c "[ \"\$(virsh domstate $vm | head -1)\" = 'shut off' ]"; then
+    log "forcing $vm off"; virsh destroy "$vm" >/dev/null
+  fi
+}
+
+cmd_start() {
+  log "=== start ==="
+  mountpoint -q "$LAB_MNT" || mount "$LAB_MNT" || die "$LAB_MNT is not mounted (EBS volume nvme0n1 attached?)"
+  systemctl start virtqemud.socket virtnetworkd.socket virtstoraged.socket 2>/dev/null || systemctl start libvirtd
+  [ "$(virsh net-info "$LAB_NET" | awk '/^Active/{print $2}')" = yes ] || virsh net-start "$LAB_NET"
+  [ "$(virsh pool-info "$LAB_POOL" | awk '/^State/{print $2}')" = running ] || virsh pool-start "$LAB_POOL"
+
+  systemctl start "$REGISTRY_UNIT"
+  wait_until 60 "registry answers" curl -sf -m5 "$REGISTRY_URL" || die "registry is down"
+
+  start_vm "$FC_VM"
+  wait_until "$START_TIMEOUT" "Flight Control API on $FC_API" fc_up || die "Flight Control did not come up"
+  fc_login && log "flightctl logged in as lab"
+
+  for vm in $DEVICE_VMS; do start_vm "$vm"; done
+  log "devices started; agents reconnect on their own (give them ~5 min for MicroShift to settle)"
+  log "=== start done ==="
+}
+
+cmd_stop() {
+  log "=== stop ==="
+  # Devices first, so the agents' last report is a clean one; FC keeps their last-known status.
+  for vm in $DEVICE_VMS; do stop_vm "$vm" & done; wait
+  stop_vm "$FC_VM"
+  # Under systemd (host shutdown), systemd stops lab-registry itself after this unit;
+  # stopping it from here would cancel our own stop job. By hand, stop it here.
+  [ -n "${INVOCATION_ID:-}" ] || systemctl stop "$REGISTRY_UNIT"
+  log "=== stop done ==="
+}
+
+cmd_status() {
+  printf '%-22s %s\n' "storage $LAB_MNT" "$(mountpoint -q "$LAB_MNT" && df -h --output=used,size "$LAB_MNT" | tail -1 | xargs | sed 's/ / used of /' || echo NOT MOUNTED)"
+  printf '%-22s %s\n' "registry" "$(curl -sf -m5 "$REGISTRY_URL" >/dev/null && echo up || echo DOWN)"
+  for vm in $FC_VM $DEVICE_VMS; do
+    printf '%-22s %s\n' "vm $vm" "$(vm_defined "$vm" && vm_state "$vm" || echo 'not defined')"
+  done
+  printf '%-22s %s\n' "flightctl API" "$(fc_up && echo up || echo DOWN)"
+  if fc_up; then
+    as_user flightctl get devices &>/dev/null || fc_login
+    as_user flightctl get devices -o wide 2>/dev/null | sed 's/^/  /'
+  fi
+  local tok ip
+  tok=$(curl -s -m2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)
+  ip=$(curl -s -m2 -H "X-aws-ec2-metadata-token: $tok" http://169.254.169.254/latest/meta-data/public-ipv4)
+  printf '%-22s %s\n' "public IP" "${ip:-unknown} (changes after an AWS stop/start unless it's an Elastic IP)"
+}
+
+case "${1:-}" in
+  start)  cmd_start ;;
+  stop)   cmd_stop ;;
+  status) cmd_status ;;
+  *) echo "usage: $0 {start|stop|status}"; exit 2 ;;
+esac

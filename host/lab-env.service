@@ -1,0 +1,20 @@
+[Unit]
+Description=MicroShift fleet lab (registry, Flight Control VM, device VMs)
+Documentation=https://github.com/eslutsky/microshift-fleet-mcp
+Wants=network-online.target
+After=network-online.target virtqemud.service virtnetworkd.service virtstoraged.service libvirtd.service lab-registry.service
+Wants=lab-registry.service
+RequiresMountsFor=/var/lib/lab
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/lab-env start
+# Never `systemctl restart lab-env` casually: restart = full stop (all VMs) + start.
+# Runs on host shutdown before libvirt stops (stop order is the reverse of After=)
+ExecStop=/usr/local/sbin/lab-env stop
+TimeoutStartSec=20min
+TimeoutStopSec=10min
+
+[Install]
+WantedBy=multi-user.target
