@@ -1,5 +1,6 @@
-# Rendered per VM by install/render-kickstart.sh. Installs the bootc image embedded
-# in the BIB ISO, then repoints the deployment at the lab registry for OTA updates.
+# Rendered per VM by install/render-kickstart.sh. Used with the stock RHEL 9.8 boot ISO:
+# Anaconda pulls the bootc image from the lab registry (MicroShift image_mode.md, remote
+# registry variant), so the device already tracks that registry for OTA updates.
 lang en_US.UTF-8
 keyboard us
 timezone UTC
@@ -20,7 +21,14 @@ rootpw --lock
 user --name=redhat --groups=wheel
 sshkey --username=redhat "@SSH_PUBKEY@"
 
-ostreecontainer --transport oci --url /run/install/repo/container
+%pre --log=/tmp/pre-lab.log
+# The lab registry is plain HTTP; let the installer's container stack pull from it
+mkdir -p /etc/containers/registries.conf.d
+printf '[[registry]]\nlocation = "@REGISTRY@"\ninsecure = true\n' \
+  > /etc/containers/registries.conf.d/50-lab.conf
+%end
+
+ostreecontainer --url @IMAGE_REF@ --transport registry --no-signature-verification
 
 %post --log=/var/log/anaconda/post-lab.log --erroronfail
 set -euo pipefail
@@ -39,7 +47,4 @@ cat > /etc/flightctl/config.yaml <<'FC'
 @FC_CONFIG@
 FC
 chmod 600 /etc/flightctl/config.yaml
-
-# Track the lab registry, so `bootc upgrade` / FC updates pull from it
-bootc switch --mutate-in-place --transport registry @IMAGE_REF@
 %end

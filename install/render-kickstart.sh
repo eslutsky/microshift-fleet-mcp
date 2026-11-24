@@ -8,6 +8,7 @@ import sys
 tmpl, host, image, ps, fc, key = sys.argv[1:]
 s = open(tmpl).read()
 s = (s.replace("@HOSTNAME@", host).replace("@IMAGE_REF@", image)
+      .replace("@REGISTRY@", image.split("/")[0])
       .replace("@SSH_PUBKEY@", open(key).read().strip())
       .replace("@PULL_SECRET@", open(ps).read().strip())
       .replace("@FC_CONFIG@", open(fc).read().rstrip()))
