@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "flightctl": {
+      "command": "ssh",
+      "args": ["-T", "lab-metal", "/usr/local/bin/flightctl-mcp-stdio"]
+    }
+  }
+}
