@@ -1,9 +1,14 @@
 [Unit]
 Description=MicroShift fleet lab (registry, Flight Control VM, device VMs)
 Documentation=https://github.com/eslutsky/microshift-fleet-mcp
-Wants=network-online.target
-After=network-online.target virtqemud.service virtnetworkd.service virtstoraged.service libvirtd.service lab-registry.service
-Wants=lab-registry.service
+Wants=network-online.target lab-registry.service
+# libvirt orders every guest scope Before=virt-guest-shutdown.target. Being After= it (like
+# libvirt-guests.service) means that on shutdown this unit's ExecStop runs while the VMs are
+# still alive; without it systemd kills the qemu processes in parallel (seen 2026-11-25).
+Requires=virt-guest-shutdown.target
+After=virt-guest-shutdown.target
+# Sockets, not services: the modular daemons are socket-activated and exit when idle
+After=network-online.target virtqemud.socket virtnetworkd.socket virtstoraged.socket libvirtd.socket lab-registry.service
 RequiresMountsFor=/var/lib/lab
 
 [Service]
