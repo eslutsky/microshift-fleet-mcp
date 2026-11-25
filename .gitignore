@@ -4,3 +4,4 @@ pull-secret*.json
 fc-config*.yaml
 *.ks.cfg
 output/
+.superpowers/
