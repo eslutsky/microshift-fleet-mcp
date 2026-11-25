@@ -1,7 +1,7 @@
 # Spec: MCP tooling for the MicroShift fleet lab
 
 - **Date:** 2026-11-25 (revised the same day: option B, flightctl-mcp only)
-- **Status:** draft, for review
+- **Status:** approved 2026-11-25; probes added the same day (§10)
 - **Plan item:** lab prep, "Tooling" (`TODO.md` in the vault folder `Redhat/shift-week/2026-11-30/`)
 - **Unblocks:** Monday's baselines, Tuesday's 3 questions through MCP, Thursday's MicroShift tools
 
@@ -69,7 +69,7 @@ flowchart LR
 
 Data flow:
 - **Fleet queries.** flightctl-mcp gets an access token from the PAM issuer using the refresh token in `client.yaml`, then calls `https://fc.lab.local:3443/api/v1/...`. Checked 2026-11-25: a Bearer token on `/api/v1/devices` returns 200.
-- **Device commands.** flightctl-mcp runs `flightctl console device/<name> --notty -- <cmd>`. FC relays the session to the agent over the agent's existing outbound connection, and the agent runs the command as root on the device. `oc` is on the device image (`openshift-clients-5.0.0`, pulled in by `microshift`; checked on ushift-1) and uses `/var/lib/microshift/resources/kubeadmin/kubeconfig`.
+- **Device commands.** flightctl-mcp runs `flightctl console device/<name> --notty -- sh -c '<cmd>'`. FC relays the session to the agent over the agent's existing outbound connection, and the agent runs the command as user **`flightctl-console`**, which has **passwordless sudo** (shipped by the `flightctl-agent` RPM). Privileged commands need `sudo`: `sudo oc --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig …`, `sudo journalctl …`. `oc` is on the device image (`openshift-clients-5.0.0`, pulled in by `microshift`). The console goes through the API port `:3443` (§10).
 
 ## 5. Components
 
@@ -95,7 +95,9 @@ authentication:
 - token issuer ← `authentication.auth-provider.auth-provider.spec.issuer`
 - client ID ← `...spec.clientId`
 - issuer CA ← `authentication.auth-provider.ca-file`
+- client secret ← `...spec.clientSecret`, sent on the token request only when non-empty
 - refresh token ← `authentication.refresh-token`
+- cached access token ← `authentication.access-token` + `access-token-expiry`, used while still valid so the server doesn't refresh (and maybe rotate) on start-up
 - organization ← `organization`
 
 The old layout keeps working, so the upstream tests still pass. Environment variables still override everything.
@@ -109,21 +111,19 @@ The old layout keeps working, so the upstream tests still pass. Environment vari
 - No password grant in the MCP server: credentials stay with `lab-env`.
 
 **C4. Isolate `run_command_on_device`.** Today it runs `flightctl login <url> --token <access-token>` and then `flightctl console`, which **overwrites the host's `~/.config/flightctl/client.yaml`** and with it the refresh token everything else uses.
-- Run both commands with `--config-dir ~/.config/flightctl-mcp`, a private CLI config owned by the MCP server.
-- Use the 1.4.1 syntax `flightctl console device/<name> --notty -- <command>`.
-- Pass the CA instead of `--insecure-skip-tls-verify`.
+- Run both commands with `--config-dir ~/.config/flightctl-mcp`, a private CLI config owned by the MCP server (mode 700).
+- Log in with `--credentials-file` (a mode-600 JSON `{"token": …}` written to that dir and deleted afterwards), never `--token` on the command line, where it shows in `ps`. Log in again only when the access token has changed. (Upstream calls `flightctl console login`, which isn't a 1.4.1 command.)
+- Use the 1.4.1 syntax `flightctl console device/<name> --notty -- sh -c '<command>'`, so pipes and quotes work (upstream split the command on spaces).
+- Pass the CA (`--certificate-authority`) instead of `--insecure-skip-tls-verify`.
+- Drop the CLI's own `level=info` log lines from stderr.
+- The docstring tells the AI client that commands run as `flightctl-console` and to use `sudo` for `oc` / `journalctl`.
 - Accept a device **alias** (`ushift-1`) as well as the generated name, resolving it through the API, so prompts can say "ushift-1".
 - Return stdout, stderr and the exit code; cap the output size (default 64 KiB, truncation noted) so a large `oc get -o yaml` can't flood the client.
 - A per-call timeout (default 60 s).
 
-**C5. Organization.** Send the configured organization on API calls (`?org=` / the CLI `--org`) when it is set. It's harmless with the single `Default` org, and needed if orgs are added.
+**C5. Organization.** Send the configured organization on API calls (`?org_id=`, checked: a wrong `org_id` → 403, while `org` is ignored) and the CLI `--org` when it is set. It's harmless with the single `Default` org, and needed if orgs are added.
 
-**C6. Console endpoint (blocking).** The CLI config points the console at `https://fc.lab.local:3444`, but the FC gateway listens on `443/3443/4317/7443/7444/8445`, **not `3444`**. With D9 the console is the only way into a device, so this must work:
-1. First check `flightctl console device/<name> -- uptime` by hand on the host, to see which endpoint the CLI actually uses.
-2. Find the correct endpoint in the FC 1.4.1 service config (`/etc/flightctl/service-config.yaml` on `fc`, gateway routes). Fix the lab side (FC config or firewall), not the fork, unless the fork is passing a wrong URL.
-3. Record the finding and fix in the setup log and `flow.md`.
-
-If it can't be made to work, the spec is **not done**; stop and decide with the user (for example, fall back to openshift-mcp-server).
+**C6. Console endpoint — resolved by probe, no change needed.** The CLI config lists `remoteAccessService: https://fc.lab.local:3444`, which nothing listens on, but `flightctl console` works anyway through the API `:3443` (`uptime` on ushift-1 in 0.27 s, 2026-11-25). Nothing to build; smoke tests 4–6 keep it covered.
 
 **Tests:**
 - unit tests for C1 (a fixture of the 1.4 `client.yaml` with fake secrets), C2/C3 (mocked discovery, rotation and the `invalid_grant` re-read) and C4 (command line built with `--config-dir`, alias resolution, output cap)
@@ -165,7 +165,7 @@ It depends on the `lab-metal` alias from `skills:metal-lab-host` (`~/.ssh/config
 2. "List the devices in fleet lab": 3 devices, with aliases `ushift-1/2/3`, Online. Uses `query_devices` with `labelSelector fleet=lab`.
 3. "Show the last 10 events": returns FC events (`query_events`).
 4. "Run `uptime` on ushift-1": returns output (`run_command_on_device`, by alias). Afterwards, `flightctl get devices` on the host still works with the original login (C4 isolation).
-5. "List all pods on ushift-1": 9 Running pods, through `run_command_on_device` running `oc get pods -A`.
+5. "List all pods on ushift-1": 9 Running pods, through `run_command_on_device` running `sudo oc get pods -A --kubeconfig …`.
 6. Offline device: stop `ushift-3` with `virsh shutdown`, then "run `uptime` on ushift-3" returns the offline message and "show ushift-3's status" still answers from last-known state. Start it again afterwards.
 7. Re-login resilience: on the host, run `flightctl login` again (as `lab-env start` does), then repeat test 2 in the **same** Claude session. It still works (C3).
 8. Fork unit tests pass (`pytest`), including the new C1–C4 tests.
@@ -182,9 +182,24 @@ It depends on the `lab-metal` alias from `skills:metal-lab-host` (`~/.ssh/config
 
 | Risk | Mitigation |
 |---|---|
-| The console endpoint can't be made to work (C6) | Investigate first, before any fork work, so a blocker shows up on day one. Fallback decided with the user: add openshift-mcp-server for in-device questions |
 | The PAM issuer rotates refresh tokens and the CLI and MCP race on one token | C3 keeps the MCP's rotated token in memory and re-reads the file on failure. C4 keeps the CLI and MCP console logins apart. If races still happen, give the MCP its own login (a separate `--config-dir` filled by `lab-env`) |
-| `run_command_on_device` is a root shell on the device; the AI client could run something destructive | Claude Code asks before each tool call by default; don't pre-approve this tool. A command allowlist is a possible Thursday follow-up, not in scope |
+| `run_command_on_device` is effectively root on the device (`flightctl-console` has `NOPASSWD: ALL`); the AI client could run something destructive | Claude Code asks before each tool call by default; don't pre-approve this tool. A command allowlist is a possible Thursday follow-up, not in scope |
 | `fastmcp` / `httpx` versions drifted since 2025-07 and break the old code | Pin working versions in the fork's `requirements.txt`; record them |
 | ssh stdio adds latency or banner noise | `-T` (no tty). The host has no MOTD output on non-interactive sessions; to be checked in smoke test 1 |
 | Root disk at 82% | Everything new goes under `/var/lib/lab` (EBS, 120 GB) |
+
+## 10. Probe results (2026-11-25, after approval, read-only)
+
+| Check | Result |
+|---|---|
+| `flightctl console device/<name> --notty -- uptime` with the host login | works, 0.27 s, through `:3443` (C6 resolved) |
+| Console user on the device | `flightctl-console` (uid 979), `sudo -l` → `(ALL) NOPASSWD: ALL`; can't read the kubeconfig or the journal without `sudo` |
+| `sudo oc get pods -A --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig` through the console | 9 pods Running |
+| `flightctl login --config-dir <tmp> --credentials-file <{"token":…}>` | `Login successful`; `token-to-use: access`; console works with it; **the host's own login stays intact** |
+| Exit code of the remote command | passed through (`exit 3` → CLI exit 3); stdout and stderr kept apart |
+| CLI noise | one `level=info msg="no refresh token found…"` line on stderr per call with a token-only login |
+| API `GET /api/v1/devices/<name>` | 200; unknown name → 404 |
+| Alias | label `alias=ushift-1`; `labelSelector=alias=ushift-1` returns the one device |
+| Org filter | `?org_id=` (wrong value → 403); `?org=` is ignored |
+| Device summary | `status.summary.status` = `Online` for a live device; `status.lastSeen` is not set in 1.4.1 |
+| Token endpoint (discovery) | `https://fc.lab.local/_/pam-issuer/api/v1/auth/token`; grants `authorization_code`, `refresh_token`, `password`; response has `access_token`, `id_token`, `expires_in` 3600 |
