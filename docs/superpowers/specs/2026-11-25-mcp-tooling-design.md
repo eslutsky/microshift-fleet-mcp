@@ -1,7 +1,7 @@
 # Spec: MCP tooling for the MicroShift fleet lab
 
 - **Date:** 2026-11-25 (revised the same day: option B, flightctl-mcp only)
-- **Status:** approved 2026-11-25; probes added the same day (§10)
+- **Status:** implemented 2026-11-25 (fork `fe5c42c`, lab repo `006d8bb`); probes in §10
 - **Plan item:** lab prep, "Tooling" (`TODO.md` in the vault folder `Redhat/shift-week/2026-11-30/`)
 - **Unblocks:** Monday's baselines, Tuesday's 3 questions through MCP, Thursday's MicroShift tools
 
