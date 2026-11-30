@@ -1,0 +1,18 @@
+#!/bin/bash
+# Flight Control custom info: MicroShift health.
+# Output: healthy | starting:<n>s,<not ready> | degraded:<ns/name,...> | down:<reason>
+# Flight Control keeps only [A-Za-z0-9 ._:@,/-]-style characters ('=', quotes and parentheses are dropped).
+PATH=/usr/sbin:/usr/bin
+out() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:@,/-' | cut -c1-256; exit 0; }
+marker=""; [ -e /run/microshift-greenboot-healthcheck-failed ] && marker=",greenboot-check-failed"
+state=$(systemctl is-active microshift.service 2>/dev/null)
+[ "$state" = active ] || out "down:service-${state:-unknown}${marker}"
+msg=$(timeout 25 microshift healthcheck --timeout=20s 2>&1) && out "healthy"
+# failure ends with: "command failed" err="deployment 'X' in namespace 'Y' failed to become ready within 20s. ..."
+err=$(grep '"command failed"' <<<"$msg" | tail -1 | sed -nE 's/.*err="(.*)"$/\1/p')
+bad=$(grep -oE "[a-z]+ '[^']+' in namespace '[^']+'" <<<"$err" \
+      | sed -E "s/^[a-z]+ '([^']+)' in namespace '([^']+)'/\2\/\1/" | sort -u | paste -sd, -)
+# within 10 min of MicroShift starting, not-ready workloads are expected
+up=$(( $(cut -d. -f1 /proc/uptime) - $(systemctl show -p ActiveEnterTimestampMonotonic --value microshift.service) / 1000000 ))
+[ "$up" -lt 600 ] && st="starting:${up}s," || st="degraded:"
+out "${st}${bad:-${err:-healthcheck failed}}${marker}"

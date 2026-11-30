@@ -1,0 +1,12 @@
+# v2: a good update on top of v1.
+# - Used on Tuesday as the "staged but not applied" update (fleet updatePolicy holds the apply).
+# - Prepares Wednesday's custom-info scripts: flightctl-agent 1.4.1 reads custom info only from
+#   /usr/lib/flightctl/custom-info.d, which is read-only on image mode. Point it at /etc so the
+#   scripts can be shipped through Flight Control as inline config.
+ARG LAB_REGISTRY=registry.lab.local:5000
+FROM ${LAB_REGISTRY}/microshift-fc:v1
+
+RUN mkdir -p /etc/flightctl/custom-info.d && \
+    ln -s /etc/flightctl/custom-info.d /usr/lib/flightctl/custom-info.d
+
+RUN echo "lab-image=v2" > /etc/lab-image-release

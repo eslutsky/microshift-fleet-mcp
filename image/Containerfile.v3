@@ -1,0 +1,5 @@
+# v3: v2 plus a new marker. A second good update, so a device on v2 has something to hold
+# as "downloaded, waiting for the update window" (question 3).
+ARG LAB_REGISTRY=registry.lab.local:5000
+FROM ${LAB_REGISTRY}/microshift-fc:v2
+RUN echo "lab-image=v3" > /etc/lab-image-release

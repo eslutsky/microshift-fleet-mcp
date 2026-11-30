@@ -1,0 +1,19 @@
+#!/bin/bash
+# Flight Control custom info: MicroShift's last restore decision and newest backup.
+# Output: restore:<none|pending|skipped@T|restored@T|attempted@T> backup:<T|none>
+# Flight Control keeps only [A-Za-z0-9 ._:@,/-]-style characters ('=', quotes and parentheses are dropped).
+PATH=/usr/sbin:/usr/bin
+B=/var/lib/microshift-backups
+if [ -e "$B/restore" ]; then r=pending; else
+  l=$(journalctl -u microshift.service -q -o short-iso --no-pager \
+        -g 'Restore marker file exists|not restoring|[Rr]estor(ed|ing) (data|from|backup)' 2>/dev/null | tail -1)
+  t=${l%% *}; t=${t/+0000/Z}
+  case "$l" in
+    "") r=none ;;
+    *"not restoring"*) r="skipped@$t" ;;
+    *"marker file exists"*) r="attempted@$t" ;;
+    *) r="restored@$t" ;;
+  esac
+fi
+b=$(find "$B" -mindepth 1 -maxdepth 1 -type d -printf '%CY-%Cm-%CdT%CH:%CMZ\n' 2>/dev/null | sort | tail -1)
+printf 'restore:%s backup:%s' "$r" "${b:-none}" | cut -c1-256

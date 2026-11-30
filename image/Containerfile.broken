@@ -1,0 +1,17 @@
+# Tuesday's rollback image: v1 plus a MicroShift config that fails validation.
+# MicroShift doesn't start, so its own greenboot check (40_microshift_running_check.sh,
+# `microshift healthcheck`) fails and greenboot rolls back to v1 after
+# GREENBOOT_MAX_BOOT_ATTEMPTS boots. The failure reason is MicroShift's, not a fake script.
+ARG LAB_REGISTRY=registry.lab.local:5000
+FROM ${LAB_REGISTRY}/microshift-fc:v1
+
+# The bad update: an invalid apiServer.advertiseAddress
+# -> "invalid configuration: error validating apiServer.advertiseAddress"
+RUN printf 'apiServer:\n  advertiseAddress: not-an-ip\n' \
+      > /etc/microshift/config.d/90-lab-broken.yaml
+
+# Lab-only: shorten MicroShift's greenboot wait from 600 s to 60 s (it grows with
+# each boot attempt), so the rollback takes minutes instead of about an hour.
+RUN echo 'MICROSHIFT_WAIT_TIMEOUT_SEC=60' >> /etc/greenboot/greenboot.conf
+
+RUN echo "lab-image=v2-broken" > /etc/lab-image-release

@@ -1,0 +1,20 @@
+#!/bin/bash
+# Flight Control custom info: an OS update waiting on this device.
+# Output: none | staged:<image> (bootc staged, applies on reboot)
+#              | downloaded:<image> (prefetched by the agent, held by the update policy)
+# The second case never shows in bootc: with an update policy, flightctl-agent keeps the image in
+# container storage until the update window. It is read from the agent's prefetch list
+# (/var/lib/flightctl/image-artifact-references.json, an internal file: may change between versions).
+PATH=/usr/sbin:/usr/bin
+short() { sed -E 's|^.*/||' <<<"$1"; }
+st=$(bootc status --format=json 2>/dev/null)
+staged=$(jq -r '.status.staged.image.image.image // empty' <<<"$st")
+[ -n "$staged" ] && { printf 'staged:%s' "$(short "$staged")"; exit 0; }
+booted=$(jq -r '.status.booted.image.image.image // empty' <<<"$st")
+rollback=$(jq -r '.status.rollback.image.image.image // empty' <<<"$st")
+# an image that greenboot already rolled back from is a failed update, not a waiting one
+failed=$("$(dirname "$(readlink -f "$0")")/greenboot-last-fallback" 2>/dev/null | sed -nE 's/.* from:([^ ]+).*/\1/p')
+d=$(jq -r '.references[]? | select(.type=="podman") | .image' /var/lib/flightctl/image-artifact-references.json 2>/dev/null \
+    | grep -vxF -e "$booted" -e "${rollback:-@none@}" | grep -E 'microshift-fc|bootc|rhel' \
+    | { if [ -n "$failed" ]; then grep -v "/${failed}\$"; else cat; fi; } | tail -1)
+[ -n "$d" ] && printf 'downloaded:%s' "$(short "$d")" || printf 'none'

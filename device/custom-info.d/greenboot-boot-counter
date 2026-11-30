@@ -1,0 +1,8 @@
+#!/bin/bash
+# Flight Control custom info: greenboot's GRUB boot counter. A number means boot attempts
+# are still being counted (an update is on trial); "none" means the last boot was accepted.
+# Flight Control keeps only [A-Za-z0-9 ._:@,/-]-style characters ('=', quotes and parentheses are dropped).
+PATH=/usr/sbin:/usr/bin
+env=$(grub2-editenv - list 2>/dev/null)
+c=$(sed -n 's/^boot_counter=//p' <<<"$env"); s=$(sed -n 's/^boot_success=//p' <<<"$env")
+printf 'counter:%s success:%s' "${c:-none}" "${s:-unknown}"

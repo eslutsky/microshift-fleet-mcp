@@ -1,0 +1,6 @@
+#!/bin/bash
+# Flight Control custom info: MicroShift version that last ran (falls back to the installed RPM).
+PATH=/usr/sbin:/usr/bin
+v=$(jq -r '.version // empty' /var/lib/microshift/version 2>/dev/null)
+[ -n "$v" ] || v="$(rpm -q --qf '%{VERSION}' microshift 2>/dev/null) (not started yet)"
+printf '%s' "${v:0:256}"
