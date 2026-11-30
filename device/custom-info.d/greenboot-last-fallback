@@ -1,0 +1,21 @@
+#!/bin/bash
+# Flight Control custom info: the last greenboot rollback and why.
+# Output: none | <time> from:<image> check:<failed required check> err:<MicroShift error, if any>
+# Flight Control records that a device rolled back, not why; this keeps the reason on the server.
+# Flight Control keeps only [A-Za-z0-9 ._:@,/-]-style characters ('=', quotes and parentheses are dropped).
+PATH=/usr/sbin:/usr/bin
+out() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:@,/-' | cut -c1-256; exit 0; }
+j=$(journalctl -u greenboot-healthcheck.service -q -o json --no-pager -g 'FALLBACK BOOT DETECTED' 2>/dev/null | tail -1)
+[ -n "$j" ] || out none
+fb_boot=$(jq -r ._BOOT_ID <<<"$j")
+ts=$(date -u -d @"$(( $(jq -r .__REALTIME_TIMESTAMP <<<"$j") / 1000000 ))" +%Y-%m-%dT%H:%M:%SZ)
+# the failed attempt is the boot just before the fallback boot
+prev=$(journalctl --list-boots -o json --no-pager 2>/dev/null | jq -r --arg b "$fb_boot" \
+       'map(.boot_id) as $ids | ($ids | index($b)) as $i | if $i and $i > 0 then $ids[$i-1] else empty end')
+[ -n "$prev" ] || out "$ts from:unknown failed boot not in journal"
+g=$(journalctl -b "$prev" -u greenboot-healthcheck.service -q -o cat --no-pager 2>/dev/null)
+img=$(grep -m1 -oE '"image":"[^"]+"' <<<"$g" | sed -E 's/.*"image":"([^"]+)"/\1/; s|^.*/||')
+chk=$(grep -oE 'required script [^ ]+ failed' <<<"$g" | tail -1 | awk '{print $3}' | xargs -r basename)
+err=$(journalctl -b "$prev" -u microshift.service -q -o cat --no-pager -g 'command failed' 2>/dev/null | tail -1 \
+      | sed -nE 's/.*err="(.*)"$/\1/p' | sed 's/\\"/"/g')
+out "$ts from:${img:-unknown} check:${chk:-unknown}${err:+ err:$err}"
