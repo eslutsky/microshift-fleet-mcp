@@ -5,6 +5,7 @@
 # The second case never shows in bootc: with an update policy, flightctl-agent keeps the image in
 # container storage until the update window. It is read from the agent's prefetch list
 # (/var/lib/flightctl/image-artifact-references.json, an internal file: may change between versions).
+# The list isn't cleaned up when an image is removed, so each entry is checked with `podman image exists`.
 PATH=/usr/sbin:/usr/bin
 short() { sed -E 's|^.*/||' <<<"$1"; }
 st=$(bootc status --format=json 2>/dev/null)
@@ -16,5 +17,6 @@ rollback=$(jq -r '.status.rollback.image.image.image // empty' <<<"$st")
 failed=$("$(dirname "$(readlink -f "$0")")/greenboot-last-fallback" 2>/dev/null | sed -nE 's/.* from:([^ ]+).*/\1/p')
 d=$(jq -r '.references[]? | select(.type=="podman") | .image' /var/lib/flightctl/image-artifact-references.json 2>/dev/null \
     | grep -vxF -e "$booted" -e "${rollback:-@none@}" | grep -E 'microshift-fc|bootc|rhel' \
-    | { if [ -n "$failed" ]; then grep -v "/${failed}\$"; else cat; fi; } | tail -1)
+    | { if [ -n "$failed" ]; then grep -v "/${failed}\$"; else cat; fi; } \
+    | while read -r img; do podman image exists "$img" && echo "$img"; done | tail -1)
 [ -n "$d" ] && printf 'downloaded:%s' "$(short "$d")" || printf 'none'

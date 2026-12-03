@@ -105,8 +105,14 @@ It allows all `mcp__flightctl__*` tools headless, with an instruction to stay re
   reason (the failed check and MicroShift's error) is readable even while the device is offline.
 - **Freshness:** there is no `lastSeen` field in the API, and customInfo has no per-value
   timestamp, so freshness has to come from events and conditions.
-- **Filtering:** field selectors cover 11 fields, none on customInfo or lastSeen, so fleet-wide
-  questions mean listing every device.
+- **Filtering:** field selectors cover 11 fields, none on customInfo or lastSeen. But Flight
+  Control copies every custom-info value into a device label `custominfo.flightctl.io/<script>`
+  (with `:` and `@` turned into `-`), and label selectors work on those:
+  `flightctl get devices -l 'custominfo.flightctl.io/microshift-health!=healthy'`.
+- **A stopped MicroShift doesn't change Flight Control's device status.** With
+  `microshift.service` stopped, the device stays `Online` and `UpToDate`, with no event. Only
+  `status.systemd` (`inactive/dead`) and `microshift-health` (`down:service-inactive`, about 2 min
+  later) show it. Greenboot checks only at boot, so there's no rollback either.
 - **Events:** about half are `DeviceLabelReconciliationRequested` noise, which pushes useful
   events out of a page.
 - **Prefetch:** the update policy downloads into container storage; `bootc status` shows no
@@ -116,5 +122,14 @@ It allows all `mcp__flightctl__*` tools headless, with an instruction to stay re
 - **Agent quirk:** flightctl-agent 1.4.1 rejected padded base64 inline content, so the scripts
   ship as plain text.
 
-Next: MCP tools for MicroShift in the flightctl-mcp fork (fleet health, device status with
-freshness, upgrade state) and an A/B eval against plain flightctl-mcp.
+## MCP tools for MicroShift (in progress)
+
+Added to the [flightctl-mcp fork](https://github.com/eslutsky/flightctl-mcp) on branch
+`microshift-tools`, which isn't pushed or installed on the host yet:
+
+| Tool | What |
+|---|---|
+| `microshift_fleet_health(fleet, only_unhealthy)` | MicroShift health of every device, problems first: state, raw `microshift-health`, `microshift.service` state, version, last fallback and restore, Flight Control's own status, and the source field of each value. Devices that aren't reporting are marked, with their last-known values. `only_unhealthy` filters on the server by the `microshift-health` label and adds devices that aren't reporting. |
+
+Next: `microshift_device_status` and `microshift_upgrade_state`, the eval tasks, and an A/B
+eval against plain flightctl-mcp.
