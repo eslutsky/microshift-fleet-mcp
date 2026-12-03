@@ -37,21 +37,31 @@ laptop (Claude Code) --ssh--> AWS c5.metal host "lab-metal"
 | `image/Containerfile.broken` | **v2-broken**: v1 plus an invalid MicroShift config, so greenboot rolls the device back (lab-only: shorter greenboot wait) |
 | `image/Containerfile.v2` | **v2**: v1 plus a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc`, so custom-info scripts can be shipped as config |
 | `image/Containerfile.v3` | **v3**: v2 with a new release marker, the target for the staged update |
-| `fleet/render.sh` | generates `fleet/fleet-{lab,canary,staged}.yaml` with the custom-info scripts embedded; don't edit the YAML by hand |
+| `image/Containerfile.ms422` | the MicroShift **4.22.24** device image (published as `microshift:v4.22`) |
+| `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
+| `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min) |
 | `device/custom-info.d/` | the scripts the agent runs, which report into `status.systemInfo.customInfo` |
 | `evals/ask.sh` | asks one question with headless Claude Code and only the flightctl MCP tools |
 | `evals/runs/<date>/` | saved answers (JSON, with turns, tokens and cost) |
 | `docs/superpowers/` | design and plan for the MCP tooling |
 
-## Fleets
+## Fleet
 
-| Fleet | Image | Purpose |
+One fleet, `lab`, with all three devices (`fleet=lab` label). Its OS image is named by MicroShift
+version:
+
+| Image | MicroShift | Same as |
 |---|---|---|
-| `lab` | v2 | normal devices |
-| `canary` | v2 | where a bad update is tried first (rollback scenario) |
-| `staged` | v3 | downloads every 5 min, but holds the apply until Jan 1, so the update stays downloaded |
+| `registry.lab.local:5000/microshift:v4.22` | 4.22.24 | `microshift-fc:ms422` |
+| `registry.lab.local:5000/microshift:v5.0` | 5.0.0 | `microshift-fc:v2` |
 
-Move a device between fleets by changing its `fleet` label, for example with `flightctl edit device/<name>`.
+The fleet has a **rollout policy**: three batches of one device, and a batch starts only after
+100% of the previous batch updated successfully (30 min timeout per device). Changing the image
+updates one device at a time, and a device that fails stops the rollout. Approval is automatic.
+
+The earlier `canary` and `staged` fleets (rollback and held-update scenarios, Mon–Thu) were
+deleted on 2026-12-03; their last YAML is in `~/lab-backup/` on the host and in git history.
+The older `microshift-fc:*` tags are still in the registry.
 
 ## Custom-info scripts
 
@@ -80,7 +90,7 @@ sudo podman build --authfile ~/.pull-secret.json \
 sudo podman push registry.lab.local:5000/microshift-fc:v1
 
 # change a script or a fleet, then re-render and apply
-fleet/render.sh                        # LAB_IMAGE, CANARY_IMAGE, STAGED_IMAGE override the images
+fleet/render.sh                        # LAB_IMAGE=v5.0 overrides the image tag (default v4.22)
 for f in fleet/fleet-*.yaml; do flightctl apply -f "$f"; done
 
 # take a device offline and bring it back (Flight Control marks it Unknown about 5.5 min later)
@@ -130,29 +140,37 @@ Added to the [flightctl-mcp fork](https://github.com/eslutsky/flightctl-mcp) on 
 | Tool | What |
 |---|---|
 | `microshift_fleet_health(fleet, only_unhealthy)` | MicroShift health of every device, problems first: state, raw `microshift-health`, `microshift.service` state, version, last fallback and restore, Flight Control's own status, and the source field of each value. Devices that aren't reporting are marked, with their last-known values. `only_unhealthy` filters on the server by the `microshift-health` label and adds devices that aren't reporting. |
-| `microshift_upgrade_state(fleet)` | Booted vs. target OS image per device and the update phase (`up-to-date`, `pending`, `updating`, `held-by-update-policy`, `out-of-date`), with the agent's message, desired vs. applied config version, `os-staged`, MicroShift version and health, and the last greenboot fallback. |
+| `microshift_upgrade_state(fleet)` | Booted vs. target OS image per device and the update phase (`up-to-date`, `pending`, `updating`, `waiting-for-rollout`, `held-by-update-policy`, `out-of-date`) and, for fleets with a rollout policy, the rollout status (which batch, devices done, last batch report), with the agent's message, desired vs. applied config version, `os-staged`, MicroShift version and health, and the last greenboot fallback. |
 | `set_fleet_os_image(fleet, image, apply)` | **Write.** Points a fleet at another OS image (upgrade, or move back). Preview unless `apply=true`. |
-| `assign_device_to_fleet(device, fleet, apply)` | **Write.** Moves a device to another fleet by its `fleet` label (canary first). Preview unless `apply=true`. |
+| `assign_device_to_fleet(device, fleet, apply)` | **Write.** Moves a device to another fleet by its `fleet` label. Preview unless `apply=true`. |
 
 The write tools exist only when the server starts with `--enable-writes` (the wrapper then sets
-`FLIGHTCTL_MCP_ENABLE_WRITES=1` and limits images to `registry.lab.local:5000/microshift-fc:`).
+`FLIGHTCTL_MCP_ENABLE_WRITES=1` and limits images to `registry.lab.local:5000/microshift:`).
 The interactive `.mcp.json` passes it; `evals/ask.sh` doesn't. Each patch starts with a JSON-patch
 `test` of the value it read, so a concurrent change is rejected rather than overwritten. Don't
 pre-approve the write tools: let Claude Code ask for each call.
 
-### Upgrade and downgrade demo
+### Rollout demo: MicroShift 4.22 → 5.0, one device at a time
 
-- **Upgrade:** `image/Containerfile.ms422` is the device image with MicroShift **4.22.24**
-  (`Containerfile.device` built with `--build-arg USHIFT_VER=4.22`, tagged `ms422-base`, plus v2's
-  custom-info symlink). The canary fleet goes `ms422` → `v2` (MicroShift 5.0.0): a real
-  minor-version upgrade, where MicroShift backs up its data and migrates it.
-- **Downgrade:** MicroShift can't go back to an older minor version once its data was migrated.
-  "Downgrade" is greenboot's automatic rollback (`v2-broken`, Tuesday), or an image change that
-  keeps the MicroShift version (`v3` → `v2`).
-- **Putting a device on 4.22** (setup, not part of the demo): on the device, pre-pull the 4.22
-  release images, then `microshift-cleanup-data --all --keep-images`, remove
-  `/var/lib/microshift-backups`, and **`systemctl enable microshift` again** (the cleanup disables
-  it, and on image mode that `/etc` change survives the image switch). Then point the fleet at `ms422`.
+1. "What's the state of the fleet?" → all 3 devices on MicroShift 4.22.24, healthy.
+2. "MicroShift 5.0 was released and pushed to our registry as
+   `registry.lab.local:5000/microshift:v5.0`. Upgrade the lab fleet to it." → Claude previews
+   (3 devices, one at a time, greenboot as the safety net, no way back to 4.22 after the data
+   migration) and asks; the operator confirms; `set_fleet_os_image` applies.
+3. "How is the upgrade going?" a few times → `microshift_upgrade_state` shows the batch in
+   progress (`rollouts.lab.status`, e.g. "Rolling out batch 2"), the device updating, the devices
+   `waiting-for-rollout`, and the ones done on 5.0.0 and healthy.
+
+Flight Control doesn't watch the registry: pushing an image changes nothing until the fleet points
+at it. Each device takes about 4–6 minutes (download, reboot, MicroShift backs up and migrates
+its data, greenboot); the next batch starts about 15 s after the previous device reports
+UpToDate.
+
+- **Reset for another take:** `demo/reset-to-4.22.sh`. MicroShift can't go back to an older minor
+  version once its data was migrated, so the script wipes MicroShift's data first
+  (`microshift-cleanup-data --all --keep-images`, which also **disables `microshift.service`**;
+  the script enables it again, since on image mode that `/etc` change survives the image switch).
 - **Disk:** MicroShift pulls its release images at runtime (about 3 GB per version), on top of
-  the OS images. ushift-3's root LV was grown from 10 to 16 GB (`lvextend -r -L +6G rhel/root`; the
-  VG had 9 GB free).
+  the OS images. All three root LVs are 16 GB (`lvextend -r -L +6G rhel/root`). Remove the
+  downloaded copy of the current OS image (`podman rmi`) before the demo; the booted OS is in
+  ostree.

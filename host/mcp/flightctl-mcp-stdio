@@ -7,7 +7,7 @@
 cd /var/lib/lab/mcp/flightctl-mcp || exit 1
 if [ "${1:-}" = "--enable-writes" ]; then
   FLIGHTCTL_MCP_ENABLE_WRITES=1
-  FLIGHTCTL_MCP_ALLOWED_IMAGE_PREFIXES=registry.lab.local:5000/microshift-fc:
+  FLIGHTCTL_MCP_ALLOWED_IMAGE_PREFIXES=registry.lab.local:5000/microshift:
   export FLIGHTCTL_MCP_ENABLE_WRITES FLIGHTCTL_MCP_ALLOWED_IMAGE_PREFIXES
 fi
 MCP_TRANSPORT=stdio exec .venv/bin/python main.py

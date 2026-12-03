@@ -7,13 +7,24 @@ spec:
   selector:
     matchLabels:
       fleet: lab
+  # Roll a new template out one device at a time: the next device starts only after the previous one
+  # is updated and healthy (successThreshold 100%), or the rollout stops.
+  rolloutPolicy:
+    deviceSelection:
+      strategy: BatchSequence
+      sequence:
+        - limit: 1
+        - limit: 1
+        - limit: 1
+    successThreshold: "100%"
+    defaultUpdateTimeout: 30m
   template:
     metadata:
       labels:
         fleet: lab
     spec:
       os:
-        image: registry.lab.local:5000/microshift-fc:v2
+        image: registry.lab.local:5000/microshift:v4.22
       systemd:
         matchPatterns:
           - microshift.service
@@ -133,4 +144,3 @@ spec:
                       | { if [ -n "$failed" ]; then grep -v "/${failed}\$"; else cat; fi; } \
                       | while read -r img; do podman image exists "$img" && echo "$img"; done | tail -1)
                   [ -n "$d" ] && printf 'downloaded:%s' "$(short "$d")" || printf 'none'
-
