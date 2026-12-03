@@ -3,7 +3,7 @@
 #   bash /var/lib/lab/build/repo/host/mcp/install.sh
 set -euo pipefail
 REPO=${FLIGHTCTL_MCP_REPO:-https://github.com/eslutsky/flightctl-mcp.git}
-BRANCH=${FLIGHTCTL_MCP_BRANCH:-fc-1.4-compat}
+BRANCH=${FLIGHTCTL_MCP_BRANCH:-microshift-tools}
 DIR=/var/lib/lab/mcp/flightctl-mcp
 HERE=$(cd "$(dirname "$0")" && pwd)
 

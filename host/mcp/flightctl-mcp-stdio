@@ -1,6 +1,13 @@
 #!/bin/sh
-# flightctl-mcp (fork eslutsky/flightctl-mcp, branch fc-1.4-compat) over stdio.
-# Started by Claude Code on the laptop: ssh -T lab-metal /usr/local/bin/flightctl-mcp-stdio
+# flightctl-mcp (fork eslutsky/flightctl-mcp, branch microshift-tools) over stdio.
+# Started by Claude Code on the laptop: ssh -T lab-metal /usr/local/bin/flightctl-mcp-stdio [--enable-writes]
+# --enable-writes adds set_fleet_os_image and assign_device_to_fleet (images limited to the lab registry).
+# Without it the server is read-only.
 # stdout is the MCP protocol; the server logs to /tmp/flightctl-mcp/flightctl-mcp.log.
 cd /var/lib/lab/mcp/flightctl-mcp || exit 1
+if [ "${1:-}" = "--enable-writes" ]; then
+  FLIGHTCTL_MCP_ENABLE_WRITES=1
+  FLIGHTCTL_MCP_ALLOWED_IMAGE_PREFIXES=registry.lab.local:5000/microshift-fc:
+  export FLIGHTCTL_MCP_ENABLE_WRITES FLIGHTCTL_MCP_ALLOWED_IMAGE_PREFIXES
+fi
 MCP_TRANSPORT=stdio exec .venv/bin/python main.py

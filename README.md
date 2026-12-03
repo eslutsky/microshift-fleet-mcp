@@ -122,14 +122,37 @@ It allows all `mcp__flightctl__*` tools headless, with an instruction to stay re
 - **Agent quirk:** flightctl-agent 1.4.1 rejected padded base64 inline content, so the scripts
   ship as plain text.
 
-## MCP tools for MicroShift (in progress)
+## MCP tools for MicroShift
 
 Added to the [flightctl-mcp fork](https://github.com/eslutsky/flightctl-mcp) on branch
-`microshift-tools`, which isn't pushed or installed on the host yet:
+`microshift-tools` (installed on the host by `host/mcp/install.sh`):
 
 | Tool | What |
 |---|---|
 | `microshift_fleet_health(fleet, only_unhealthy)` | MicroShift health of every device, problems first: state, raw `microshift-health`, `microshift.service` state, version, last fallback and restore, Flight Control's own status, and the source field of each value. Devices that aren't reporting are marked, with their last-known values. `only_unhealthy` filters on the server by the `microshift-health` label and adds devices that aren't reporting. |
+| `microshift_upgrade_state(fleet)` | Booted vs. target OS image per device and the update phase (`up-to-date`, `pending`, `updating`, `held-by-update-policy`, `out-of-date`), with the agent's message, desired vs. applied config version, `os-staged`, MicroShift version and health, and the last greenboot fallback. |
+| `set_fleet_os_image(fleet, image, apply)` | **Write.** Points a fleet at another OS image (upgrade, or move back). Preview unless `apply=true`. |
+| `assign_device_to_fleet(device, fleet, apply)` | **Write.** Moves a device to another fleet by its `fleet` label (canary first). Preview unless `apply=true`. |
 
-Next: `microshift_device_status` and `microshift_upgrade_state`, the eval tasks, and an A/B
-eval against plain flightctl-mcp.
+The write tools exist only when the server starts with `--enable-writes` (the wrapper then sets
+`FLIGHTCTL_MCP_ENABLE_WRITES=1` and limits images to `registry.lab.local:5000/microshift-fc:`).
+The interactive `.mcp.json` passes it; `evals/ask.sh` doesn't. Each patch starts with a JSON-patch
+`test` of the value it read, so a concurrent change is rejected rather than overwritten. Don't
+pre-approve the write tools: let Claude Code ask for each call.
+
+### Upgrade and downgrade demo
+
+- **Upgrade:** `image/Containerfile.ms422` is the device image with MicroShift **4.22.24**
+  (`Containerfile.device` built with `--build-arg USHIFT_VER=4.22`, tagged `ms422-base`, plus v2's
+  custom-info symlink). The canary fleet goes `ms422` → `v2` (MicroShift 5.0.0): a real
+  minor-version upgrade, where MicroShift backs up its data and migrates it.
+- **Downgrade:** MicroShift can't go back to an older minor version once its data was migrated.
+  "Downgrade" is greenboot's automatic rollback (`v2-broken`, Tuesday), or an image change that
+  keeps the MicroShift version (`v3` → `v2`).
+- **Putting a device on 4.22** (setup, not part of the demo): on the device, pre-pull the 4.22
+  release images, then `microshift-cleanup-data --all --keep-images`, remove
+  `/var/lib/microshift-backups`, and **`systemctl enable microshift` again** (the cleanup disables
+  it, and on image mode that `/etc` change survives the image switch). Then point the fleet at `ms422`.
+- **Disk:** MicroShift pulls its release images at runtime (about 3 GB per version), on top of
+  the OS images. ushift-3's root LV was grown from 10 to 16 GB (`lvextend -r -L +6G rhel/root`; the
+  VG had 9 GB free).
