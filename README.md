@@ -177,7 +177,7 @@ sequenceDiagram
   MCP->>FC: GET devices, fleets
   FC-->>CC: 3 devices on 4.22.24, healthy, no rollout running
   CC->>MCP: set_fleet_os_image (preview, no apply)
-  MCP-->>CC: v4.22 → v5.0, batches of 1, 1, 1 at 100% success
+  MCP-->>CC: v4.22 to v5.0, batches of 1, 1, 1 at 100% success
   CC-->>Op: Preview: one device at a time, greenboot as the safety net,<br/>no way back to 4.22 after migration. Apply?
   Op->>CC: Yes, apply it (and approves the tool call)
   CC->>MCP: set_fleet_os_image apply=true
@@ -185,12 +185,12 @@ sequenceDiagram
   loop Each batch: one device
     FC->>D: new spec, to the device selected for this batch
     D->>REG: pull microshift:v5.0
-    D->>D: reboot, MicroShift backs up 4.22 data and migrates it, greenboot checks health
+    D->>D: reboot, MicroShift backs up<br/>and migrates its data, greenboot checks
     alt healthy
       D-->>FC: UpToDate, MicroShift 5.0.0, healthy
       FC->>FC: batch done at 100%, start the next batch
     else health check fails
-      D->>D: greenboot rolls back to 4.22 and restores the backup
+      D->>D: greenboot rolls back<br/>to 4.22, restores backup
       D-->>FC: update failed
       FC->>FC: rollout stops, the other devices stay on 4.22
     end
