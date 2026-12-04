@@ -155,6 +155,52 @@ pre-approve the write tools: let Claude Code ask for each call.
 
 Step-by-step runbook for presenting it, with the diagram, versions, prompts, timings and troubleshooting: [`demo/demo.md`](demo/demo.md).
 
+![Demo architecture: Claude Code → flightctl-mcp → Flight Control → ushift-1/2/3 one at a time; devices pull the image from the lab registry](demo/demo-architecture.png)
+
+*Source: [`demo/demo-architecture.html`](demo/demo-architecture.html). The orange path is the upgrade:
+Claude asks the MCP server, which changes the fleet; Flight Control hands the new spec to one device
+at a time; each device pulls the image from the registry.*
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Op as Operator
+  participant CC as Claude Code (laptop)
+  participant MCP as flightctl-mcp (lab host)
+  participant FC as Flight Control 1.4.1
+  participant REG as registry.lab.local:5000
+  participant D as ushift-1/2/3
+
+  Note over REG: Release: microshift:v5.0 pushed.<br/>Flight Control doesn't watch the registry, so nothing changes yet.
+  Op->>CC: Upgrade the lab fleet to microshift:v5.0
+  CC->>MCP: microshift_upgrade_state, microshift_fleet_health
+  MCP->>FC: GET devices, fleets
+  FC-->>CC: 3 devices on 4.22.24, healthy, no rollout running
+  CC->>MCP: set_fleet_os_image (preview, no apply)
+  MCP-->>CC: v4.22 → v5.0, batches of 1, 1, 1 at 100% success
+  CC-->>Op: Preview: one device at a time, greenboot as the safety net,<br/>no way back to 4.22 after migration. Apply?
+  Op->>CC: Yes, apply it (and approves the tool call)
+  CC->>MCP: set_fleet_os_image apply=true
+  MCP->>FC: PATCH fleet lab: template os.image = microshift:v5.0
+  loop Each batch: one device
+    FC->>D: new spec, to the device selected for this batch
+    D->>REG: pull microshift:v5.0
+    D->>D: reboot, MicroShift backs up 4.22 data and migrates it, greenboot checks health
+    alt healthy
+      D-->>FC: UpToDate, MicroShift 5.0.0, healthy
+      FC->>FC: batch done at 100%, start the next batch
+    else health check fails
+      D->>D: greenboot rolls back to 4.22 and restores the backup
+      D-->>FC: update failed
+      FC->>FC: rollout stops, the other devices stay on 4.22
+    end
+  end
+  Op->>CC: How is the upgrade going? (asked every few minutes)
+  CC->>MCP: microshift_upgrade_state
+  MCP-->>CC: Rolling out batch N: updating / waiting-for-rollout / done per device
+  CC-->>Op: Device-by-device progress, then all 3 on 5.0.0 and healthy
+```
+
 1. "What's the state of the fleet?" → all 3 devices on MicroShift 4.22.24, healthy.
 2. "MicroShift 5.0 was released and pushed to our registry as
    `registry.lab.local:5000/microshift:v5.0`. Upgrade the lab fleet to it." → Claude previews
