@@ -39,6 +39,7 @@ laptop (Claude Code) --ssh--> AWS c5.metal host "lab-metal"
 | `image/Containerfile.v3` | **v3**: v2 with a new release marker, the target for the staged update |
 | `image/Containerfile.ms422` | the MicroShift **4.22.24** device image (published as `microshift:v4.22`) |
 | `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
+| `demo/demo.md` | runbook for the rollout demo: setup, prompts, expected answers, troubleshooting; architecture diagram (`demo-architecture.{html,png}`) |
 | `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min) |
 | `device/custom-info.d/` | the scripts the agent runs, which report into `status.systemInfo.customInfo` |
 | `evals/ask.sh` | asks one question with headless Claude Code and only the flightctl MCP tools |
@@ -151,6 +152,8 @@ The interactive `.mcp.json` passes it; `evals/ask.sh` doesn't. Each patch starts
 pre-approve the write tools: let Claude Code ask for each call.
 
 ### Rollout demo: MicroShift 4.22 → 5.0, one device at a time
+
+Step-by-step runbook for presenting it, with the diagram, versions, prompts, timings and troubleshooting: [`demo/demo.md`](demo/demo.md).
 
 1. "What's the state of the fleet?" → all 3 devices on MicroShift 4.22.24, healthy.
 2. "MicroShift 5.0 was released and pushed to our registry as
