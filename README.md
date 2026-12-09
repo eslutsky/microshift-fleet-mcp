@@ -130,30 +130,6 @@ evals/ask.sh q1-online "Which devices rolled back, when, and why?"
 It allows all `mcp__flightctl__*` tools headless, with an instruction to stay read-only.
 `run_command_on_device` is effectively root, so don't pre-approve it anywhere else.
 
-## Findings so far
-
-- **Rollback:** Flight Control records that a device rolled back and when, but not why.
-  Offline, its update status turns `Unknown`. With `greenboot-last-fallback`, the exact
-  reason (the failed check and MicroShift's error) is readable even while the device is offline.
-- **Freshness:** there is no `lastSeen` field in the API, and customInfo has no per-value
-  timestamp, so freshness has to come from events and conditions.
-- **Filtering:** field selectors cover 11 fields, none on customInfo or lastSeen. But Flight
-  Control copies every custom-info value into a device label `custominfo.flightctl.io/<script>`
-  (with `:` and `@` turned into `-`), and label selectors work on those:
-  `flightctl get devices -l 'custominfo.flightctl.io/microshift-health!=healthy'`.
-- **A stopped MicroShift doesn't change Flight Control's device status.** With
-  `microshift.service` stopped, the device stays `Online` and `UpToDate`, with no event. Only
-  `status.systemd` (`inactive/dead`) and `microshift-health` (`down:service-inactive`, about 2 min
-  later) show it. Greenboot checks only at boot, so there's no rollback either.
-- **Events:** about half are `DeviceLabelReconciliationRequested` noise, which pushes useful
-  events out of a page.
-- **Prefetch:** the update policy downloads into container storage; `bootc status` shows no
-  staged image until the apply. `os-staged` reads the agent's artifact list instead.
-- **Footprint:** the agent idles at about 33 MiB RSS and 0.12% of a core. The re-measure with
-  the scripts installed is still open.
-- **Agent quirk:** flightctl-agent 1.4.1 rejected padded base64 inline content, so the scripts
-  ship as plain text.
-
 ## MCP tools for MicroShift
 
 Added to the [flightctl-mcp fork](https://github.com/eslutsky/flightctl-mcp) on branch
