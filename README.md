@@ -32,28 +32,6 @@ laptop (Claude Code) --ssh--> lab host (ssh alias "lab-metal")
   is the only MCP server. `.mcp.json` starts it with `ssh -T lab-metal /usr/local/bin/flightctl-mcp-stdio`.
 - **In-device questions:** run through `flightctl console`, not ssh, so they also go through Flight Control.
 
-### Flight Control web UI
-
-The UI is at **https://fc.lab.local**, on the Flight Control VM (`192.168.122.10:443`). That VM is
-on the libvirt network inside the lab host, so the laptop reaches it through a tunnel ([sshuttle](https://github.com/sshuttle/sshuttle)).
-
-1. **Once:** map the name on the laptop:
-   ```bash
-   echo '192.168.122.10 fc.lab.local   # lab: Flight Control via sshuttle' | sudo tee -a /etc/hosts
-   ```
-2. **Start the tunnel** and leave it running (it asks for your local sudo password; Ctrl+C closes it):
-   ```bash
-   sshuttle -r lab-metal 192.168.122.0/24
-   ```
-3. **Open https://fc.lab.local.** Use the name, not the IP: the login redirects only work with
-   `fc.lab.local`. The certificate is from Flight Control's internal CA, so the browser warns. Accept the
-   warning, or import the CA: `scp lab-metal:.config/lab/fc-ca-bundle.crt .`
-4. **Log in** as user `lab`. The password is in a mode-600 file on the host; show it in your own
-   terminal with `ssh lab-metal cat .config/lab/fc-admin.pass`.
-
-The tunnel puts the whole lab network on the laptop, so the devices (`.21`–`.23`) are reachable too.
-During the rollout demo, **Fleets → lab** and **Devices** show the progress live.
-
 
 ## Fleet
 
