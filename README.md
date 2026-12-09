@@ -64,23 +64,6 @@ for f in fleet/fleet-*.yaml; do flightctl apply -f "$f"; done
 
 ```
 
-## MCP tools for MicroShift
-
-Added to the [flightctl-mcp fork](https://github.com/eslutsky/flightctl-mcp) on branch
-`microshift-tools` (installed on the host by `host/mcp/install.sh`):
-
-| Tool | What |
-|---|---|
-| `microshift_fleet_health(fleet, only_unhealthy)` | MicroShift health of every device, problems first: state, raw `microshift-health`, `microshift.service` state, version, last fallback and restore, Flight Control's own status, and the source field of each value. Devices that aren't reporting are marked, with their last-known values. `only_unhealthy` filters on the server by the `microshift-health` label and adds devices that aren't reporting. |
-| `microshift_upgrade_state(fleet)` | Booted vs. target OS image per device and the update phase (`up-to-date`, `pending`, `updating`, `waiting-for-rollout`, `held-by-update-policy`, `out-of-date`) and, for fleets with a rollout policy, the rollout status (which batch, devices done, last batch report), with the agent's message, desired vs. applied config version, `os-staged`, MicroShift version and health, and the last greenboot fallback. |
-| `set_fleet_os_image(fleet, image, apply)` | **Write.** Points a fleet at another OS image (upgrade, or move back). Preview unless `apply=true`. |
-| `assign_device_to_fleet(device, fleet, apply)` | **Write.** Moves a device to another fleet by its `fleet` label. Preview unless `apply=true`. |
-
-The write tools exist only when the server starts with `--enable-writes` (the wrapper then sets
-`FLIGHTCTL_MCP_ENABLE_WRITES=1` and limits images to `registry.lab.local:5000/microshift:`).
-The interactive `.mcp.json` passes it; `evals/ask.sh` doesn't. Each patch starts with a JSON-patch
-`test` of the value it read, so a concurrent change is rejected rather than overwritten. Don't
-pre-approve the write tools: let Claude Code ask for each call.
 
 ### Rollout demo: MicroShift 4.22 → 5.0, one device at a time
 
