@@ -1,29 +1,17 @@
-# All lab device images (RHEL image mode / bootc) in one file. Pick an image with --target:
+# Lab device image: RHEL image mode (bootc) + MicroShift + Flight Control agent.
+# Based on MicroShift's docs/config/Containerfile.bootc-rhel9 and Flight Control's RHEL bootc
+# example (docs/user/building/building-images.md, v1.4.1).
 #
-#   target  tag(s)                                   what
-#   v1      microshift-fc:v1                         RHEL bootc 9.8 + MicroShift + flightctl-agent/greenboot
-#   v2      microshift-fc:v2 = microshift:v5.0       v1 + custom-info symlink (MicroShift 5.0.0)
-#   v2      microshift-fc:ms422 = microshift:v4.22   same, with --build-arg USHIFT_VER=4.22 --build-arg RELEASE=ms422
-#   v3      microshift-fc:v3                         v2 + a new release marker (the staged-update target)
-#   broken  microshift-fc:v2-broken                  v1 + an invalid MicroShift config (greenboot rolls back)
-#
-# Example (on the lab host, from the repo root):
-#   sudo podman build --authfile ~/.pull-secret.json --target v2 \
+# Build on the lab host, from the repo root (USHIFT_VER picks the MicroShift minor version):
+#   sudo podman build --authfile ~/.pull-secret.json --build-arg USHIFT_VER=4.22 \
+#     -t registry.lab.local:5000/microshift:v4.22 -f image/Containerfile .
+#   sudo podman build --authfile ~/.pull-secret.json \
 #     -t registry.lab.local:5000/microshift:v5.0 -f image/Containerfile .
-#
-# v1 merges MicroShift's docs/config/Containerfile.bootc-rhel9 with Flight Control's RHEL bootc
-# example (docs/user/building/building-images.md, v1.4.1). The later targets build on it, so
-# building them on the same host reuses v1's layers and devices download only the small delta.
+FROM registry.redhat.io/rhel9/rhel-bootc:9.8
 
 ARG USHIFT_VER=5.0
 ARG FLIGHTCTL_VER=1.4.1
 ARG LAB_REGISTRY=registry.lab.local:5000
-
-# ---------------------------------------------------------------------------------------------
-FROM registry.redhat.io/rhel9/rhel-bootc:9.8 AS v1
-ARG USHIFT_VER
-ARG FLIGHTCTL_VER
-ARG LAB_REGISTRY
 
 # MicroShift from the GA CDN repo (entitlement comes from the RHEL build host)
 RUN . /etc/os-release && dnf upgrade -y --releasever="${VERSION_ID}" && \
@@ -35,7 +23,7 @@ RUN . /etc/os-release && dnf upgrade -y --releasever="${VERSION_ID}" && \
     dnf clean all
 
 # Flight Control agent + greenboot integration. The enrollment config (/etc/flightctl/config.yaml)
-# isn't baked in: the kickstart writes it per device (late binding).
+# isn't baked in: the kickstart writes it per device.
 RUN dnf -y config-manager --add-repo https://rpm.flightctl.io/flightctl-epel.repo && \
     dnf -y install "flightctl-agent-${FLIGHTCTL_VER}" "flightctl-greenboot-${FLIGHTCTL_VER}" && \
     dnf -y clean all && \
@@ -43,6 +31,11 @@ RUN dnf -y config-manager --add-repo https://rpm.flightctl.io/flightctl-epel.rep
 
 # Only the Flight Control agent applies OS updates (FC doc: disable RHEL auto-updates)
 RUN systemctl mask bootc-fetch-apply-updates.timer
+
+# flightctl-agent 1.4.1 reads custom-info scripts only from /usr/lib/flightctl/custom-info.d,
+# which is read-only on image mode. Point it at /etc, so the fleet can ship the scripts as config.
+RUN mkdir -p /etc/flightctl/custom-info.d && \
+    ln -s /etc/flightctl/custom-info.d /usr/lib/flightctl/custom-info.d
 
 # Trust the lab registry (plain HTTP) for OTA pulls
 RUN printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "${LAB_REGISTRY}" \
@@ -59,37 +52,3 @@ RUN firewall-offline-cmd --zone=public --add-port=22/tcp && \
 RUN mkdir -p /etc/systemd/journald.conf.d && \
     printf '[Journal]\nStorage=persistent\nSystemMaxUse=1G\n' \
       > /etc/systemd/journald.conf.d/50-lab.conf
-
-# Version marker: lets us tell the images apart on the device
-RUN echo "lab-image=v1" > /etc/lab-image-release
-
-# ---------------------------------------------------------------------------------------------
-# v2: a good update on top of v1, and the image the custom-info scripts need.
-# flightctl-agent 1.4.1 reads custom info only from /usr/lib/flightctl/custom-info.d, which is
-# read-only on image mode. Point it at /etc so the scripts can be shipped through Flight Control
-# as inline config. Built with USHIFT_VER=4.22 and RELEASE=ms422, this is the 4.22 demo image.
-FROM v1 AS v2
-ARG RELEASE=v2
-RUN mkdir -p /etc/flightctl/custom-info.d && \
-    ln -s /etc/flightctl/custom-info.d /usr/lib/flightctl/custom-info.d
-RUN echo "lab-image=${RELEASE}" > /etc/lab-image-release
-
-# ---------------------------------------------------------------------------------------------
-# v3: v2 plus a new marker. A second good update, so a device on v2 has something to hold as
-# "downloaded, waiting for the update window".
-FROM v2 AS v3
-RUN echo "lab-image=v3" > /etc/lab-image-release
-
-# ---------------------------------------------------------------------------------------------
-# broken (tag v2-broken): v1 plus a MicroShift config that fails validation. MicroShift doesn't
-# start, so its own greenboot check (40_microshift_running_check.sh, `microshift healthcheck`)
-# fails and greenboot rolls back to v1 after GREENBOOT_MAX_BOOT_ATTEMPTS boots.
-FROM v1 AS broken
-# The bad update: an invalid apiServer.advertiseAddress
-# -> "invalid configuration: error validating apiServer.advertiseAddress"
-RUN printf 'apiServer:\n  advertiseAddress: not-an-ip\n' \
-      > /etc/microshift/config.d/90-lab-broken.yaml
-# Lab-only: shorten MicroShift's greenboot wait from 600 s to 60 s (it grows with each boot
-# attempt), so the rollback takes minutes instead of about an hour.
-RUN echo 'MICROSHIFT_WAIT_TIMEOUT_SEC=60' >> /etc/greenboot/greenboot.conf
-RUN echo "lab-image=v2-broken" > /etc/lab-image-release
