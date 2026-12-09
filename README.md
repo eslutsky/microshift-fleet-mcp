@@ -55,11 +55,7 @@ During the rollout demo, **Fleets → lab** and **Devices** show the progress li
 | [`host/`](host/README.md) | `lab-env` start/stop/status for the whole lab around an AWS stop and start |
 | [`host/mcp/`](host/mcp/README.md) | installs flightctl-mcp and its stdio wrapper on the host |
 | `install/` | `create-device.sh <n> [image]` creates `ushift-<n>` from the RHEL boot ISO and a rendered kickstart (secrets stay out of git) |
-| `image/Containerfile.device` | **v1**: RHEL bootc 9.8, MicroShift, flightctl-agent and flightctl-greenboot |
-| `image/Containerfile.broken` | **v2-broken**: v1 plus an invalid MicroShift config, so greenboot rolls the device back (lab-only: shorter greenboot wait) |
-| `image/Containerfile.v2` | **v2**: v1 plus a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc`, so custom-info scripts can be shipped as config |
-| `image/Containerfile.v3` | **v3**: v2 with a new release marker, the target for the staged update |
-| `image/Containerfile.ms422` | the MicroShift **4.22.24** device image (published as `microshift:v4.22`) |
+| [`image/Containerfile`](image/Containerfile) | every device image, one `--target` each: **v1** (RHEL bootc 9.8, MicroShift, flightctl-agent and flightctl-greenboot); **v2** (v1 plus a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc`, so custom-info scripts can be shipped as config; published as `microshift:v5.0`); the same target with `USHIFT_VER=4.22 RELEASE=ms422` is the MicroShift **4.22.24** image (`microshift:v4.22`); **v3** (v2 with a new release marker, the target for the staged update); **broken** (`v2-broken`: v1 plus an invalid MicroShift config, so greenboot rolls the device back; lab-only shorter greenboot wait) |
 | `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
 | `demo/demo.md` | runbook for the rollout demo: setup, prompts, expected answers, troubleshooting; architecture diagram (`demo-architecture.{html,png}`) |
 | `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min); runs on the lab host, calling `flightctl` directly |
@@ -107,10 +103,15 @@ strips `=`, quotes and parentheses.
 On the host, from a checkout synced to `/var/lib/lab/build/repo`:
 
 ```bash
-# build and push an image (v1 shown; the others build FROM v1 or v2)
-sudo podman build --authfile ~/.pull-secret.json \
-  -t registry.lab.local:5000/microshift-fc:v1 -f image/Containerfile.device .
-sudo podman push registry.lab.local:5000/microshift-fc:v1
+# build and push an image: pick it with --target (v1, v2, v3, broken); the header of
+# image/Containerfile lists the targets and tags
+sudo podman build --authfile ~/.pull-secret.json --target v2 \
+  -t registry.lab.local:5000/microshift:v5.0 -f image/Containerfile .
+sudo podman push registry.lab.local:5000/microshift:v5.0
+# the 4.22 demo image: same target, older MicroShift
+sudo podman build --authfile ~/.pull-secret.json --target v2 \
+  --build-arg USHIFT_VER=4.22 --build-arg RELEASE=ms422 \
+  -t registry.lab.local:5000/microshift:v4.22 -f image/Containerfile .
 
 # change a script or a fleet, then re-render and apply
 fleet/render.sh                        # LAB_IMAGE=v5.0 overrides the image tag (default v4.22)
