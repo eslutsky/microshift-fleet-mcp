@@ -1,8 +1,7 @@
 # microshift-fleet-mcp
 
-A lab for one question: **can an AI assistant answer fleet questions about MicroShift devices
-through Flight Control and its MCP server, with sources, even when a device is offline?**
-The constraint: nothing heavy runs on the 2 GB devices.
+A MicroShift-aware MCP server on top of the Flight Control API, which answers fleet-wide questions
+Live details from a single device come through the Flight Control console.
 
 The 3 fleet questions:
 1. Which devices rolled back, when, and why?
