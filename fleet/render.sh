@@ -53,6 +53,6 @@ $(inline)
 YAML
 }
 # Images are named by MicroShift version: microshift:v4.22 (4.22.24), microshift:v5.0 (5.0.0).
-# Older lab tags (microshift-fc:v1/v2/v3/v2-broken/ms422) are still in the registry.
+# Both are built from image/Containerfile. Older test tags (microshift-fc:*) are still in the registry.
 fleet lab "${LAB_IMAGE:-v4.22}"
 echo "rendered: lab=${LAB_IMAGE:-v4.22}"

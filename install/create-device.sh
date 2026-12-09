@@ -3,7 +3,7 @@
 # Usage: create-device.sh <n> [image-ref]      (run on the host as ec2-user; uses sudo)
 set -euo pipefail
 n=${1:?usage: create-device.sh <n> [image-ref]}
-image=${2:-registry.lab.local:5000/microshift-fc:v1}
+image=${2:-registry.lab.local:5000/microshift:v4.22}
 name=ushift-$n fqdn=ushift-$n.lab.local
 ip=192.168.122.$((20 + n)) mac=$(printf '52:54:00:1a:b0:%02x' $((0x20 + n)))
 iso=/var/lib/lab/images/rhel-9.8-x86_64-boot.iso
