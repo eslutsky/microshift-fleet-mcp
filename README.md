@@ -63,6 +63,54 @@ for f in fleet/fleet-*.yaml; do flightctl apply -f "$f"; done
 
 ```
 
+## Update the fleet with Claude
+
+Claude changes the fleet's OS image through the MCP tool `set_fleet_os_image`. Flight Control
+then rolls it out by the fleet's rollout policy, one device at a time.
+
+**Before you start**
+- Push the new image to the registry. Flight Control doesn't watch the registry, so nothing
+  changes until the fleet points at the new tag.
+- Run Claude Code from a checkout of this repo, so it picks up [`.mcp.json`](.mcp.json). That file
+  starts the server with `--enable-writes`; without it the server only has read tools.
+- The server accepts only images under `registry.lab.local:5000/microshift:`.
+- Don't pre-approve `set_fleet_os_image` in your Claude Code permissions. The permission prompt
+  is your last check before the fleet changes.
+
+**Steps**
+
+1. Check the starting point:
+   > What's the state of the lab fleet? Which MicroShift version are the devices running, and are they healthy?
+
+   Claude calls `microshift_fleet_health` and `microshift_upgrade_state`.
+
+2. Ask for the update:
+   > Upgrade the lab fleet to registry.lab.local:5000/microshift:v5.0.
+
+   Claude calls `set_fleet_os_image` without `apply`, which is only a preview: current and new
+   image, the devices affected, and the rollout batches. It then asks you to confirm. Nothing has
+   changed yet.
+
+3. Confirm:
+   > Yes, apply it.
+
+   Claude Code shows a permission prompt for `set_fleet_os_image` with `apply: true`. Approve it.
+   The fleet now targets the new image, and Flight Control starts the first batch. The tool refuses
+   the change if the fleet's image changed after the preview.
+
+4. Follow the rollout, every few minutes:
+   > How is the upgrade going?
+
+   Claude calls `microshift_upgrade_state` and reports device by device: which batch is running,
+   which device is updating, which are still waiting, and the MicroShift version and health of
+   each. A 4.22 → 5.0 rollout of three devices takes about 25 minutes.
+
+**If a device fails:** greenboot rolls it back to the previous image and the rollout stops, so the
+other devices stay where they were. Ask Claude why it failed; it can read the device's events and
+run read-only commands on it through `flightctl console`.
+
+**Going back:** MicroShift can't move to an older minor version once a device has migrated its
+data, so after a successful 4.22 → 5.0 update you fix forward with a newer image.
 
 ### Rollout demo: MicroShift 4.22 → 5.0, one device at a time
 
