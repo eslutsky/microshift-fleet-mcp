@@ -270,12 +270,12 @@ If you have it, show Tuesday's recording of a greenboot rollback (image `microsh
   - [`README.md`](../README.md), sections "Fleet" and "Rollout demo"
   - [`fleet/render.sh`](../fleet/render.sh) (fleet definition)
   - [`demo/reset-to-4.22.sh`](reset-to-4.22.sh)
-  - [`image/Containerfile.device`](../image/Containerfile.device) and [`image/Containerfile.ms422`](../image/Containerfile.ms422) (device images)
+  - [`image/Containerfile`](../image/Containerfile) (the device image)
   - `evals/runs/2026-12-03/rollout-demo-{1,2}.json` (Claude's answers in the dry run)
 - **MCP server:** fork `eslutsky/flightctl-mcp`, branch `microshift-tools`. The rollout-aware upgrade state is in `microshift.py` and the write tools in `fleet_ops.py`.
 - **Author's notes** (outside this repo): the full lab setup from scratch, the host start/stop runbook, and a log of every decision and the dry-run timeline.
 - **How the images were made:**
-  - `microshift:v4.22` is the device image built with `--build-arg USHIFT_VER=4.22` plus the custom-info symlink (`Containerfile.ms422`).
-  - `microshift:v5.0` is the 5.0 device image (`Containerfile.v2`).
+  - `microshift:v4.22` is `image/Containerfile` built with `--build-arg USHIFT_VER=4.22`.
+  - `microshift:v5.0` is the same file with the default (MicroShift 5.0).
   - Both are copies of the tested `microshift-fc:ms422` and `microshift-fc:v2`.
   - To publish a real new release: build it, `podman push registry.lab.local:5000/microshift:<version>`, then ask Claude to upgrade the fleet to it.

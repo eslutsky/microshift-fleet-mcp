@@ -1,6 +1,12 @@
-# MicroShift + Flight Control agent device image (RHEL image mode / bootc).
-# Merges MicroShift's docs/config/Containerfile.bootc-rhel9 with Flight Control's
-# RHEL bootc example (docs/user/building/building-images.md, v1.4.1).
+# Lab device image: RHEL image mode (bootc) + MicroShift + Flight Control agent.
+# Based on MicroShift's docs/config/Containerfile.bootc-rhel9 and Flight Control's RHEL bootc
+# example (docs/user/building/building-images.md, v1.4.1).
+#
+# Build on the lab host, from the repo root (USHIFT_VER picks the MicroShift minor version):
+#   sudo podman build --authfile ~/.pull-secret.json --build-arg USHIFT_VER=4.22 \
+#     -t registry.lab.local:5000/microshift:v4.22 -f image/Containerfile .
+#   sudo podman build --authfile ~/.pull-secret.json \
+#     -t registry.lab.local:5000/microshift:v5.0 -f image/Containerfile .
 FROM registry.redhat.io/rhel9/rhel-bootc:9.8
 
 ARG USHIFT_VER=5.0
@@ -16,7 +22,8 @@ RUN . /etc/os-release && dnf upgrade -y --releasever="${VERSION_ID}" && \
     systemctl enable microshift && \
     dnf clean all
 
-# Flight Control agent + greenboot integration
+# Flight Control agent + greenboot integration. The enrollment config (/etc/flightctl/config.yaml)
+# isn't baked in: the kickstart writes it per device.
 RUN dnf -y config-manager --add-repo https://rpm.flightctl.io/flightctl-epel.repo && \
     dnf -y install "flightctl-agent-${FLIGHTCTL_VER}" "flightctl-greenboot-${FLIGHTCTL_VER}" && \
     dnf -y clean all && \
@@ -24,6 +31,11 @@ RUN dnf -y config-manager --add-repo https://rpm.flightctl.io/flightctl-epel.rep
 
 # Only the Flight Control agent applies OS updates (FC doc: disable RHEL auto-updates)
 RUN systemctl mask bootc-fetch-apply-updates.timer
+
+# flightctl-agent 1.4.1 reads custom-info scripts only from /usr/lib/flightctl/custom-info.d,
+# which is read-only on image mode. Point it at /etc, so the fleet can ship the scripts as config.
+RUN mkdir -p /etc/flightctl/custom-info.d && \
+    ln -s /etc/flightctl/custom-info.d /usr/lib/flightctl/custom-info.d
 
 # Trust the lab registry (plain HTTP) for OTA pulls
 RUN printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "${LAB_REGISTRY}" \
@@ -40,6 +52,3 @@ RUN firewall-offline-cmd --zone=public --add-port=22/tcp && \
 RUN mkdir -p /etc/systemd/journald.conf.d && \
     printf '[Journal]\nStorage=persistent\nSystemMaxUse=1G\n' \
       > /etc/systemd/journald.conf.d/50-lab.conf
-
-# Version marker: lets us tell v1 from later builds on the device
-RUN echo "lab-image=v1" > /etc/lab-image-release
