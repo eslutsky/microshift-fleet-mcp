@@ -54,21 +54,6 @@ on the libvirt network inside the lab host, so the laptop reaches it through a t
 The tunnel puts the whole lab network on the laptop, so the devices (`.21`–`.23`) are reachable too.
 During the rollout demo, **Fleets → lab** and **Devices** show the progress live.
 
-## Repository layout
-
-| Path | What |
-|---|---|
-| [`host/`](host/README.md) | `lab-env` start/stop/status: brings the whole lab (storage, libvirt, registry, Flight Control, devices) up and down with the host |
-| [`host/mcp/`](host/mcp/README.md) | installs flightctl-mcp and its stdio wrapper on the host |
-| `install/` | `create-device.sh <n> [image]` creates `ushift-<n>` from the RHEL boot ISO and a rendered kickstart (secrets stay out of git) |
-| [`image/Containerfile`](image/Containerfile) | the device image: RHEL bootc 9.8, MicroShift, flightctl-agent and flightctl-greenboot, and a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc` so custom-info scripts can be shipped as config. `--build-arg USHIFT_VER=4.22` builds `microshift:v4.22`, the default builds `microshift:v5.0`. |
-| `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
-| `demo/demo.md` | runbook for the rollout demo: setup, prompts, expected answers, troubleshooting; architecture diagram (`demo-architecture.{html,png}`) |
-| `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min); runs on the lab host, calling `flightctl` directly |
-| `device/custom-info.d/` | the scripts the agent runs, which report into `status.systemInfo.customInfo` |
-| `evals/ask.sh` | asks one question with headless Claude Code and only the flightctl MCP tools |
-| `evals/runs/<date>/` | saved answers (JSON, with turns, tokens and cost) |
-| `docs/superpowers/` | design and plan for the MCP tooling |
 
 ## Fleet
 
@@ -83,22 +68,6 @@ version:
 The fleet has a **rollout policy**: three batches of one device, and a batch starts only after
 100% of the previous batch updated successfully (30 min timeout per device). Changing the image
 updates one device at a time, and a device that fails stops the rollout. Approval is automatic.
-
-## Custom-info scripts
-
-flightctl-agent runs these about every 60 s and reports the values to Flight Control, so
-the last values stay readable after a device goes offline. Each finishes in under a second
-and prints at most 256 bytes. They print only `A-Za-z0-9 ._:@,/-`, because Flight Control
-strips `=`, quotes and parentheses.
-
-| Script | Example value |
-|---|---|
-| `microshift-health` | `healthy`, `starting:120s,<ns>/<name>`, `degraded:<ns>/<name>`, `down:service-inactive` |
-| `microshift-version` | `5.0.0` |
-| `greenboot-boot-counter` | `counter:none success:1` |
-| `microshift-last-restore` | `restore:skipped@2026-11-30T11:34:04Z backup:2026-11-30T11:55Z` |
-| `os-staged` | `downloaded:microshift:v5.0`, `staged:<image>` or `none` |
-| `greenboot-last-fallback` | `<time> from:<image> check:40_microshift_running_check.sh err:<MicroShift error>` |
 
 ## Common tasks
 
@@ -115,20 +84,7 @@ sudo podman push registry.lab.local:5000/microshift:v4.22
 fleet/render.sh                        # LAB_IMAGE=v5.0 overrides the image tag (default v4.22)
 for f in fleet/fleet-*.yaml; do flightctl apply -f "$f"; done
 
-# take a device offline and bring it back (Flight Control marks it Unknown about 5.5 min later)
-sudo virsh domif-setlink ushift-3 vnet3 down
-sudo virsh domif-setlink ushift-3 vnet3 up
 ```
-
-On the laptop:
-
-```bash
-evals/ask.sh q1-online "Which devices rolled back, when, and why?"
-```
-
-`ask.sh` runs Claude from an empty temp dir, so the answer can come only from the MCP tools.
-It allows all `mcp__flightctl__*` tools headless, with an instruction to stay read-only.
-`run_command_on_device` is effectively root, so don't pre-approve it anywhere else.
 
 ## MCP tools for MicroShift
 
@@ -198,28 +154,4 @@ sequenceDiagram
   CC-->>Op: Device-by-device progress, then all 3 on 5.0.0 and healthy
 ```
 
-1. "What's the state of the fleet?" → all 3 devices on MicroShift 4.22.24, healthy.
-2. "MicroShift 5.0 was released and pushed to our registry as
-   `registry.lab.local:5000/microshift:v5.0`. Upgrade the lab fleet to it." → Claude previews
-   (3 devices, one at a time, greenboot as the safety net, no way back to 4.22 after the data
-   migration) and asks; the operator confirms; `set_fleet_os_image` applies.
-3. "How is the upgrade going?" a few times → `microshift_upgrade_state` shows the batch in
-   progress (`rollouts.lab.status`, e.g. "Rolling out batch 2"), the device updating, the devices
-   `waiting-for-rollout`, and the ones done on 5.0.0 and healthy.
 
-Flight Control doesn't watch the registry: pushing an image changes nothing until the fleet points
-at it. Each device takes about 4–6 minutes (download, reboot, MicroShift backs up and migrates
-its data, greenboot); the next batch starts about 15 s after the previous device reports
-UpToDate.
-
-- **Reset for another take:** `demo/reset-to-4.22.sh`, run on the lab host (it calls `flightctl` directly):
-  `rsync -a --exclude .git ./ lab-metal:/var/lib/lab/build/repo/ && ssh -t lab-metal /var/lib/lab/build/repo/demo/reset-to-4.22.sh`.
-  MicroShift can't go back to an older minor
-  version once its data was migrated, so the script wipes MicroShift's data first
-  (`microshift-cleanup-data --all --keep-images`, which also **disables `microshift.service`**;
-  the script enables it again, since on image mode that `/etc` change survives the image switch).
-- **Disk:** MicroShift pulls its release images at runtime (about 3 GB per version), on top of
-  the OS images. Give each device a root LV of at least 16 GB (the kickstart creates 10 GB; grow it
-  with `lvextend -r -L +6G rhel/root`). Remove the
-  downloaded copy of the current OS image (`podman rmi`) before the demo; the booted OS is in
-  ostree.
