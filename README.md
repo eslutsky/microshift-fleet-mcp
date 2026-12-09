@@ -11,8 +11,12 @@ The 3 fleet questions:
 
 ## Lab
 
+One Linux machine with KVM and libvirt (bare metal, or a VM with nested virtualization) runs
+everything: a local image registry, the Flight Control service in a VM, and three MicroShift
+device VMs. The AI client runs on a laptop and reaches the lab host over ssh.
+
 ```
-laptop (Claude Code) --ssh--> AWS c5.metal host "lab-metal"
+laptop (Claude Code) --ssh--> lab host (ssh alias "lab-metal")
                                 ├─ flightctl-mcp (stdio, started over ssh)
                                 ├─ registry.lab.local:5000   (local image registry)
                                 └─ libvirt network 192.168.122.0/24
@@ -22,14 +26,16 @@ laptop (Claude Code) --ssh--> AWS c5.metal host "lab-metal"
                                     └─ ushift-3         .23  ┘ 2 vCPU, 2 GB RAM each
 ```
 
-- **MCP:** [flightctl-mcp](https://github.com/eslutsky/flightctl-mcp), fork branch `fc-1.4-compat`,
-  is the only MCP server. [`.mcp.json`](.mcp.json) starts it with `ssh -T lab-metal /usr/local/bin/flightctl-mcp-stdio`.
+- **ssh alias:** the examples below and the repo's [`.mcp.json`](.mcp.json) and `evals/ask.sh`
+  reach the lab host as `lab-metal`. Add a `Host lab-metal` entry for your machine to `~/.ssh/config`.
+- **MCP:** [flightctl-mcp](https://github.com/eslutsky/flightctl-mcp), fork branch `microshift-tools`,
+  is the only MCP server. `.mcp.json` starts it with `ssh -T lab-metal /usr/local/bin/flightctl-mcp-stdio`.
 - **In-device questions:** run through `flightctl console`, not ssh, so they also go through Flight Control.
 
 ### Flight Control web UI
 
 The UI is at **https://fc.lab.local**, on the Flight Control VM (`192.168.122.10:443`). That VM is
-on the libvirt network inside the lab host, so the laptop reaches it through a tunnel.
+on the libvirt network inside the lab host, so the laptop reaches it through a tunnel ([sshuttle](https://github.com/sshuttle/sshuttle)).
 
 1. **Once:** map the name on the laptop:
    ```bash
@@ -52,10 +58,10 @@ During the rollout demo, **Fleets → lab** and **Devices** show the progress li
 
 | Path | What |
 |---|---|
-| [`host/`](host/README.md) | `lab-env` start/stop/status for the whole lab around an AWS stop and start |
+| [`host/`](host/README.md) | `lab-env` start/stop/status: brings the whole lab (storage, libvirt, registry, Flight Control, devices) up and down with the host |
 | [`host/mcp/`](host/mcp/README.md) | installs flightctl-mcp and its stdio wrapper on the host |
 | `install/` | `create-device.sh <n> [image]` creates `ushift-<n>` from the RHEL boot ISO and a rendered kickstart (secrets stay out of git) |
-| [`image/Containerfile`](image/Containerfile) | the device image: RHEL bootc 9.8, MicroShift, flightctl-agent and flightctl-greenboot, and a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc` so custom-info scripts can be shipped as config. `--build-arg USHIFT_VER=4.22` builds `microshift:v4.22`, the default builds `microshift:v5.0`. Earlier test images (`microshift-fc:v1/v2/v3/v2-broken`) are in git history |
+| [`image/Containerfile`](image/Containerfile) | the device image: RHEL bootc 9.8, MicroShift, flightctl-agent and flightctl-greenboot, and a symlink from `/usr/lib/flightctl/custom-info.d` to `/etc` so custom-info scripts can be shipped as config. `--build-arg USHIFT_VER=4.22` builds `microshift:v4.22`, the default builds `microshift:v5.0`. |
 | `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
 | `demo/demo.md` | runbook for the rollout demo: setup, prompts, expected answers, troubleshooting; architecture diagram (`demo-architecture.{html,png}`) |
 | `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min); runs on the lab host, calling `flightctl` directly |
@@ -69,18 +75,14 @@ During the rollout demo, **Fleets → lab** and **Devices** show the progress li
 One fleet, `lab`, with all three devices (`fleet=lab` label). Its OS image is named by MicroShift
 version:
 
-| Image | MicroShift | Same as |
-|---|---|---|
-| `registry.lab.local:5000/microshift:v4.22` | 4.22.24 | `microshift-fc:ms422` |
-| `registry.lab.local:5000/microshift:v5.0` | 5.0.0 | `microshift-fc:v2` |
+| Image | MicroShift |
+|---|---|
+| `registry.lab.local:5000/microshift:v4.22` | 4.22 |
+| `registry.lab.local:5000/microshift:v5.0` | 5.0 |
 
 The fleet has a **rollout policy**: three batches of one device, and a batch starts only after
 100% of the previous batch updated successfully (30 min timeout per device). Changing the image
 updates one device at a time, and a device that fails stops the rollout. Approval is automatic.
-
-The earlier `canary` and `staged` fleets (rollback and held-update scenarios, Mon–Thu) were
-deleted on 2026-12-03; their last YAML is in `~/lab-backup/` on the host and in git history.
-The older `microshift-fc:*` tags are still in the registry.
 
 ## Custom-info scripts
 
@@ -95,15 +97,16 @@ strips `=`, quotes and parentheses.
 | `microshift-version` | `5.0.0` |
 | `greenboot-boot-counter` | `counter:none success:1` |
 | `microshift-last-restore` | `restore:skipped@2026-11-30T11:34:04Z backup:2026-11-30T11:55Z` |
-| `os-staged` | `downloaded:microshift-fc:v3`, `staged:<image>` or `none` |
-| `greenboot-last-fallback` | `<time> from:microshift-fc:v2-broken check:40_microshift_running_check.sh err:<MicroShift error>` |
+| `os-staged` | `downloaded:microshift:v5.0`, `staged:<image>` or `none` |
+| `greenboot-last-fallback` | `<time> from:<image> check:40_microshift_running_check.sh err:<MicroShift error>` |
 
 ## Common tasks
 
-On the host, from a checkout synced to `/var/lib/lab/build/repo`:
+On the lab host, from a checkout of this repo (for example synced to `/var/lib/lab/build/repo`):
 
 ```bash
-# build and push the device image (USHIFT_VER picks MicroShift: 4.22 or 5.0, the default)
+# build and push the device image (USHIFT_VER picks MicroShift: 4.22 or 5.0, the default).
+# The host needs a RHEL subscription (for the MicroShift repos) and an OpenShift pull secret.
 sudo podman build --authfile ~/.pull-secret.json --build-arg USHIFT_VER=4.22 \
   -t registry.lab.local:5000/microshift:v4.22 -f image/Containerfile .
 sudo podman push registry.lab.local:5000/microshift:v4.22
@@ -240,6 +243,7 @@ UpToDate.
   (`microshift-cleanup-data --all --keep-images`, which also **disables `microshift.service`**;
   the script enables it again, since on image mode that `/etc` change survives the image switch).
 - **Disk:** MicroShift pulls its release images at runtime (about 3 GB per version), on top of
-  the OS images. All three root LVs are 16 GB (`lvextend -r -L +6G rhel/root`). Remove the
+  the OS images. Give each device a root LV of at least 16 GB (the kickstart creates 10 GB; grow it
+  with `lvextend -r -L +6G rhel/root`). Remove the
   downloaded copy of the current OS image (`podman rmi`) before the demo; the booted OS is in
   ostree.
