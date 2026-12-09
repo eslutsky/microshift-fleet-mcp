@@ -105,10 +105,11 @@ ushift-2  lab  registry.lab.local:5000/microshift:v4.22  UpToDate  4.22.24  heal
 ushift-3  lab  registry.lab.local:5000/microshift:v4.22  UpToDate  4.22.24  healthy
 ```
 
-**If any device is on 5.0** (for example after an earlier run), reset the lab. It takes about 11 min:
+**If any device is on 5.0** (for example after an earlier run), reset the lab. It takes about 11 min. The script calls `flightctl` directly, so it runs on the lab host, where the CLI is logged in. Copy the repo there first:
 
 ```bash
-cd ~/dev/microshift-fleet-mcp && demo/reset-to-4.22.sh
+rsync -a --exclude .git ~/dev/microshift-fleet-mcp/ lab-metal:/var/lib/lab/build/repo/
+ssh -t lab-metal /var/lib/lab/build/repo/demo/reset-to-4.22.sh
 ```
 
 The script does four things:
@@ -241,7 +242,7 @@ If you have it, show Tuesday's recording of a greenboot rollback (image `microsh
 
 ## 4. Afterwards
 
-- **Reset for the next run:** `cd ~/dev/microshift-fleet-mcp && demo/reset-to-4.22.sh` (about 11 min).
+- **Reset for the next run:** `ssh -t lab-metal /var/lib/lab/build/repo/demo/reset-to-4.22.sh` (about 11 min; copy the repo to the host first, as in §2.2).
 - **Stop the host when done:** `cd ~/dev/microshift-misc && ./run.sh stop ci -e "stack_name=eslutsky-metal-el9"`. The VMs are shut down cleanly by `lab-env.service`.
 
 ---

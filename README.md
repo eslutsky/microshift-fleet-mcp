@@ -62,7 +62,7 @@ During the rollout demo, **Fleets → lab** and **Devices** show the progress li
 | `image/Containerfile.ms422` | the MicroShift **4.22.24** device image (published as `microshift:v4.22`) |
 | `fleet/render.sh` | generates `fleet/fleet-lab.yaml` (image, rollout policy, custom-info scripts embedded); don't edit the YAML by hand |
 | `demo/demo.md` | runbook for the rollout demo: setup, prompts, expected answers, troubleshooting; architecture diagram (`demo-architecture.{html,png}`) |
-| `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min) |
+| `demo/reset-to-4.22.sh` | puts every device back on MicroShift 4.22 for the rollout demo (about 12 min); runs on the lab host, calling `flightctl` directly |
 | `device/custom-info.d/` | the scripts the agent runs, which report into `status.systemInfo.customInfo` |
 | `evals/ask.sh` | asks one question with headless Claude Code and only the flightctl MCP tools |
 | `evals/runs/<date>/` | saved answers (JSON, with turns, tokens and cost) |
@@ -237,7 +237,9 @@ at it. Each device takes about 4–6 minutes (download, reboot, MicroShift backs
 its data, greenboot); the next batch starts about 15 s after the previous device reports
 UpToDate.
 
-- **Reset for another take:** `demo/reset-to-4.22.sh`. MicroShift can't go back to an older minor
+- **Reset for another take:** `demo/reset-to-4.22.sh`, run on the lab host (it calls `flightctl` directly):
+  `rsync -a --exclude .git ./ lab-metal:/var/lib/lab/build/repo/ && ssh -t lab-metal /var/lib/lab/build/repo/demo/reset-to-4.22.sh`.
+  MicroShift can't go back to an older minor
   version once its data was migrated, so the script wipes MicroShift's data first
   (`microshift-cleanup-data --all --keep-images`, which also **disables `microshift.service`**;
   the script enables it again, since on image mode that `/etc` change survives the image switch).
